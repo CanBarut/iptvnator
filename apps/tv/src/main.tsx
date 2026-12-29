@@ -1,3 +1,4 @@
+import 'abortcontroller-polyfill/dist/polyfill-patch-fetch';
 import { render } from 'preact';
 import { startTvLog } from '@iptvnator/tv/data-access';
 import { TvApp } from '@iptvnator/tv/feature';
@@ -11,6 +12,7 @@ import './programme-guide.css';
 import './grid-guide.css';
 import './detail-actions.css';
 import './up-next.css';
+import './player-bar.css';
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing TV application root');
 startTvLog({

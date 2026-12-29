@@ -1,0 +1,193 @@
+diff --git a/.changes/tv-left-opens-menu.md b/.changes/tv-left-opens-menu.md
+new file mode 100644
+index 00000000..b0e666eb
+--- /dev/null
++++ b/.changes/tv-left-opens-menu.md
+@@ -0,0 +1,6 @@
++---
++type: feature
++area: tv
++---
++
++On the TV app, pressing Left on the first card of a row now opens the main menu, and Right brings you back to that card. Before, you had to move up to the top of the page first. Holding Left still stops at the first card.
+diff --git a/apps/tv-e2e/src/horizontal-rail.ts b/apps/tv-e2e/src/horizontal-rail.ts
+index 6f3f0e0e..01f906f5 100644
+--- a/apps/tv-e2e/src/horizontal-rail.ts
++++ b/apps/tv-e2e/src/horizontal-rail.ts
+@@ -24,7 +24,15 @@ export async function checkHorizontalRail(page: Page, row: Locator) {
+     await items.first().focus();
+     await expect(left).toBeDisabled();
+     await expect(right).toBeEnabled();
++    // Left on the first item opens the menu, except in a dialog.
++    const inDialog = await row.evaluate(
++        (element) => !!element.closest('[data-tv-modal]')
++    );
+     await page.keyboard.press('ArrowLeft');
++    if (!inDialog) {
++        await expect(page.locator('aside button:focus')).toHaveCount(1);
++        await page.keyboard.press('ArrowRight');
++    }
+     await expect(items.first()).toBeFocused();
+     for (let index = 1; index < (await items.count()); index++) {
+         await page.keyboard.press('ArrowRight');
+diff --git a/apps/tv-e2e/src/rail-menu.e2e.ts b/apps/tv-e2e/src/rail-menu.e2e.ts
+new file mode 100644
+index 00000000..96c0d0f2
+--- /dev/null
++++ b/apps/tv-e2e/src/rail-menu.e2e.ts
+@@ -0,0 +1,37 @@
++import { expect, test } from '@playwright/test';
++import { addSource, nav, start } from './helpers';
++
++test('TV Left on the first card opens the menu and Right returns to the card', async ({
++    page,
++}) => {
++    await start(page);
++    await addSource(page, 'xtream');
++    await nav(page, 'Home');
++    const cards = page.locator('.rail').last().locator('button');
++    const home = page.locator('[data-focus="nav:home"]');
++    await cards.nth(1).focus();
++    await page.keyboard.press('ArrowLeft');
++    await expect(cards.first()).toBeFocused();
++    await page.keyboard.press('ArrowLeft');
++    await expect(home).toBeFocused();
++    await page.keyboard.press('ArrowRight');
++    await expect(cards.first()).toBeFocused();
++
++    // Holding Left stops at the first card.
++    await cards.nth(1).focus();
++    await page.keyboard.down('ArrowLeft');
++    for (let press = 0; press < 5; press++) {
++        await page.waitForTimeout(90);
++        await page.keyboard.down('ArrowLeft');
++    }
++    await page.keyboard.up('ArrowLeft');
++    await expect(cards.first()).toBeFocused();
++
++    // Another page never sends focus back to the old card.
++    await page.keyboard.press('ArrowLeft');
++    await expect(home).toBeFocused();
++    await nav(page, 'Movies');
++    await page.locator('[data-focus="nav:movies"]').focus();
++    await page.keyboard.press('ArrowRight');
++    await expect(page.locator('main :focus')).toHaveCount(1);
++});
+diff --git a/docs/architecture/tv-application.md b/docs/architecture/tv-application.md
+index 66cb9cd6..b9a7475d 100644
+--- a/docs/architecture/tv-application.md
++++ b/docs/architecture/tv-application.md
+@@ -1611,7 +1611,11 @@ Retry connection. Periodic backend health checks are not treated as explicit set
+ 
+ Home rails, combined credits, provider-version choices and programme dates use
+ `HorizontalRail` with a `data-tv-horizontal` scroller. Left/Right moves focus
+-between enabled row items and stops at either end; Up/Down leaves the row.
++between enabled row items; Up/Down leaves the row. Right stops at the last item.
++A new Left press on the first item opens the main menu at the current page, and
++Right from the menu returns to that item while its page is still shown. Holding
++Left stops at the first item, so fast scrolling never lands in the menu. Rows in
++a dialog or the fullscreen player stop at both ends.
+ Focus scrolls the item into view without opening or playing it. Pointer-only
+ side arrows advance a visible group and focus the newly revealed item. They
+ appear only when content overflows and disable at the corresponding edge.
+diff --git a/libs/tv/ui/src/focus.ts b/libs/tv/ui/src/focus.ts
+index d2c6b433..6181637f 100644
+--- a/libs/tv/ui/src/focus.ts
++++ b/libs/tv/ui/src/focus.ts
+@@ -166,6 +166,52 @@ function nearestTarget(
+     return target;
+ }
+ 
++let menuOrigin: { card: HTMLElement; page?: string } | undefined;
++const menuPage = () =>
++    document.querySelector<HTMLElement>('aside [aria-current="page"]');
++
++/** The current page's menu entry, remembering the card to return to. */
++function enterMenu(card: HTMLElement): HTMLElement | undefined {
++    const entry =
++        menuPage() ??
++        document.querySelector<HTMLElement>('aside [data-focus="nav:home"]');
++    if (!entry?.offsetWidth || document.querySelector('[data-tv-modal]'))
++        return;
++    menuOrigin = { card, page: menuPage()?.dataset.focus };
++    return entry;
++}
++/** The card the menu was opened from, while its page is still shown. */
++function leaveMenu(
++    from: HTMLElement | null,
++    direction: string
++): HTMLElement | undefined {
++    if (direction !== 'ArrowRight' || !from?.closest('aside')) return;
++    const origin = menuOrigin;
++    menuOrigin = undefined;
++    return origin?.card.isConnected &&
++        origin.card.offsetWidth &&
++        origin.page === menuPage()?.dataset.focus
++        ? origin.card
++        : undefined;
++}
++
++function focusVisibly(target: HTMLElement | undefined) {
++    target?.focus();
++    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
++}
++/** The neighbour in a row; a new Left press on the first item opens the menu. */
++function rowTarget(
++    row: Element,
++    from: HTMLElement,
++    direction: string,
++    stay: boolean
++): HTMLElement | undefined {
++    const items = Array.from(row.querySelectorAll<HTMLElement>(selectors));
++    const step = direction === 'ArrowRight' ? 1 : -1;
++    const next = items[items.indexOf(from) + step];
++    return next ?? (step < 0 && !stay ? enterMenu(from) : undefined);
++}
++
+ export function installRemote(
+     back: () => void,
+     fullscreen: () => boolean,
+@@ -222,13 +268,14 @@ export function installRemote(
+         lastMove = Date.now();
+         const row = horizontal && from?.closest('[data-tv-horizontal]');
+         if (row) {
+-            const items = Array.from(
+-                row.querySelectorAll<HTMLElement>(selectors)
++            focusVisibly(
++                rowTarget(row, from, direction, event.repeat || fullscreen())
+             );
+-            const index = items.indexOf(from);
+-            const target = items[index + (direction === 'ArrowRight' ? 1 : -1)];
+-            target?.focus();
+-            target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
++            return;
++        }
++        const origin = leaveMenu(from, direction);
++        if (origin) {
++            focusVisibly(origin);
+             return;
+         }
+         const root =
+@@ -255,8 +302,7 @@ export function installRemote(
+             direction,
+             horizontal
+         );
+-        target?.focus();
+-        target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
++        focusVisibly(target);
+     };
+     // Match the handled keydown even if focus or fullscreen changed meanwhile.
+     const keyup = (event: KeyboardEvent) => {
+diff --git a/tools/eslint/function-size-baseline.json b/tools/eslint/function-size-baseline.json
+index 7301718e..eba4fa22 100644
+--- a/tools/eslint/function-size-baseline.json
++++ b/tools/eslint/function-size-baseline.json
+@@ -1145,7 +1145,7 @@
+     },
+     "libs/tv/ui/src/focus.ts": {
+         "complexity": {
+-            "Arrow function": [34]
++            "Arrow function": [31]
+         }
+     },
+     "libs/tv/ui/src/hero.tsx": {

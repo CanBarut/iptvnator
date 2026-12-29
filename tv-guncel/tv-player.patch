@@ -1,0 +1,1505 @@
+diff --git a/.changes/tv-audio-tracks.md b/.changes/tv-audio-tracks.md
+new file mode 100644
+index 00000000..7b6e36bf
+--- /dev/null
++++ b/.changes/tv-audio-tracks.md
+@@ -0,0 +1,6 @@
++---
++type: feature
++area: tv
++---
++
++The TV player has an audio button when a movie, episode or channel carries more than one audio track. OK switches to the next language, and the TV remembers your choice for later titles.
+diff --git a/.changes/tv-compact-player-controls.md b/.changes/tv-compact-player-controls.md
+new file mode 100644
+index 00000000..42477d50
+--- /dev/null
++++ b/.changes/tv-compact-player-controls.md
+@@ -0,0 +1,6 @@
++---
++type: feature
++area: tv
++---
++
++The TV player's controls are more compact: icon buttons show their name when selected, and Previous episode joins Next episode. The seek bar moves in larger steps, speeds up while you hold the key and jumps once when you stop, so playback no longer stalls on every press.
+diff --git a/apps/tv-e2e/src/platform.e2e.ts b/apps/tv-e2e/src/platform.e2e.ts
+index 8a2d3eca..0ae16705 100644
+--- a/apps/tv-e2e/src/platform.e2e.ts
++++ b/apps/tv-e2e/src/platform.e2e.ts
+@@ -138,7 +138,7 @@ test('Samsung screensaver is disabled only while the native player is playing',
+     await expect.poll(state).toBe(0);
+     await page.getByRole('button', { name: /^Pause/ }).click();
+     await expect.poll(state).toBe(1);
+-    await page.getByRole('button', { name: /^Play ▶/ }).click();
++    await page.getByRole('button', { name: /^Play$/ }).click();
+     await expect.poll(state).toBe(0);
+     await page.locator('body').dispatchEvent('keydown', {
+         key: 'MediaStop',
+diff --git a/apps/tv-e2e/src/player-controls.e2e.ts b/apps/tv-e2e/src/player-controls.e2e.ts
+index 48526517..5878e5af 100644
+--- a/apps/tv-e2e/src/player-controls.e2e.ts
++++ b/apps/tv-e2e/src/player-controls.e2e.ts
+@@ -53,3 +53,92 @@ test('TV live player marks the stream as live without a decorative caption', asy
+     await expect(controls.locator('.player-top > span')).toHaveCount(0);
+     await expect(controls.locator('.seek')).toHaveCount(0);
+ });
++
++test('TV seek bar previews arrow presses and seeks once', async ({ page }) => {
++    await start(page);
++    await addSource(page, 'xtream');
++    await nav(page, 'Movies');
++    await page.locator('.poster-card').first().click();
++    await page.locator('[data-focus="detail-play"]').click();
++    const video = page.locator('.native-player video');
++    await expect(page.locator('[data-focus="player-toggle"]')).toBeFocused();
++    await expect
++        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
++        .toBeGreaterThan(0.1);
++    await video.evaluate((v: HTMLVideoElement) => {
++        v.pause();
++        v.addEventListener('seeking', () => {
++            v.dataset['seeks'] = String(Number(v.dataset['seeks'] ?? 0) + 1);
++        });
++    });
++
++    await page.keyboard.press('ArrowUp');
++    const slider = page.getByRole('slider', { name: 'Playback position' });
++    await expect(slider).toBeFocused();
++    await page.keyboard.press('ArrowRight');
++    await page.keyboard.press('ArrowLeft');
++    await page.keyboard.press('ArrowRight');
++    await expect(page.locator('.seek output')).toBeVisible();
++    expect(await video.getAttribute('data-seeks')).toBeNull();
++    await page.keyboard.press('Enter');
++    await expect(video).toHaveAttribute('data-seeks', '1');
++    await expect(page.locator('.seek output')).toHaveCount(0);
++
++    // Rewind joins a pending preview instead of being overridden by it.
++    const before = Number(await slider.inputValue());
++    await page.keyboard.press('ArrowRight');
++    await slider.evaluate((element) => {
++        const event = new KeyboardEvent('keydown', {
++            bubbles: true,
++            cancelable: true,
++        });
++        Object.defineProperty(event, 'keyCode', { value: 412 });
++        element.dispatchEvent(event);
++    });
++    await expect(video).toHaveAttribute('data-seeks', '2');
++    expect(
++        await video.evaluate((v: HTMLVideoElement) => v.currentTime)
++    ).toBeLessThan(before + 1);
++
++    // Leaving the slider seeks at once.
++    await page.keyboard.press('ArrowRight');
++    await page.keyboard.press('ArrowDown');
++    await expect(page.locator('[data-focus="player-toggle"]')).toBeFocused();
++    await expect(video).toHaveAttribute('data-seeks', '3');
++    await page.waitForTimeout(900);
++    await expect(video).toHaveAttribute('data-seeks', '3');
++});
++
++test('TV audio button follows tracks announced during playback', async ({
++    page,
++}) => {
++    await page.addInitScript(() => {
++        // Desktop Chromium has no audioTracks.
++        const tracks = Object.assign(new EventTarget(), {
++            length: 1,
++            0: { language: 'eng', label: '', enabled: true },
++        });
++        Object.defineProperty(HTMLMediaElement.prototype, 'audioTracks', {
++            configurable: true,
++            get: () => tracks,
++        });
++        window.localStorage.setItem('iptvnator-tv-audio-language', 'de');
++    });
++    await start(page);
++    await addSource(page, 'xtream');
++    await nav(page, 'Movies');
++    await page.locator('.poster-card').first().click();
++    await page.locator('[data-focus="detail-play"]').click();
++    await expect(page.locator('[data-focus="player-toggle"]')).toBeFocused();
++    const audio = page.locator('[data-focus="player-audio"]');
++    await expect(audio).toHaveCount(0);
++    await page.locator('.native-player video').evaluate((video) => {
++        const { audioTracks } = video as unknown as {
++            audioTracks: EventTarget & Record<string | number, unknown>;
++        };
++        audioTracks[1] = { language: 'deu', label: '', enabled: false };
++        audioTracks['length'] = 2;
++        audioTracks.dispatchEvent(new Event('addtrack'));
++    });
++    await expect(audio).toHaveAccessibleName('Audio · Deutsch');
++});
+diff --git a/apps/tv-e2e/src/player-input.e2e.ts b/apps/tv-e2e/src/player-input.e2e.ts
+index c1fcb7e6..e9538b85 100644
+--- a/apps/tv-e2e/src/player-input.e2e.ts
++++ b/apps/tv-e2e/src/player-input.e2e.ts
+@@ -71,7 +71,8 @@ test('picture clicks and Space after seeking toggle playback without activating
+     await page.keyboard.press('Home');
+     await expect(slider).toHaveValue('0');
+     await page.keyboard.press('ArrowRight');
+-    await expect(slider).toHaveValue('1');
++    // Arrows move in 10-second steps, capped at the end of the short clip.
++    await expect(slider).not.toHaveValue('0');
+     await page.keyboard.press('Space');
+     await expect(video).toHaveJSProperty('paused', false);
+ });
+diff --git a/apps/tv-e2e/src/vod-comfort.e2e.ts b/apps/tv-e2e/src/vod-comfort.e2e.ts
+index 54acccc1..680b0458 100644
+--- a/apps/tv-e2e/src/vod-comfort.e2e.ts
++++ b/apps/tv-e2e/src/vod-comfort.e2e.ts
+@@ -517,7 +517,7 @@ test('TV Back cancels a pending Watch again', async ({ page }) => {
+         .toBeGreaterThan(0.1);
+     await endedUnknown(page);
+     const toggle = page.locator('[data-focus="player-toggle"]');
+-    await expect(toggle).toContainText('Watch again');
++    await expect(toggle).toHaveAccessibleName('Watch again');
+     await holdReplaySave(page);
+     await toggle.click();
+     await replaySaveHeld(page);
+diff --git a/apps/tv/src/main.tsx b/apps/tv/src/main.tsx
+index c6c910d0..38712812 100644
+--- a/apps/tv/src/main.tsx
++++ b/apps/tv/src/main.tsx
+@@ -14,6 +14,7 @@ import './programme-guide.css';
+ import './grid-guide.css';
+ import './detail-actions.css';
+ import './up-next.css';
++import './player-bar.css';
+ const root = document.getElementById('app');
+ if (!root) throw new Error('Missing TV application root');
+ startTvLog({
+diff --git a/apps/tv/src/player-bar.css b/apps/tv/src/player-bar.css
+new file mode 100644
+index 00000000..69c91c42
+--- /dev/null
++++ b/apps/tv/src/player-bar.css
+@@ -0,0 +1,166 @@
++/* Compact player controls. Margins, not flex gap: Chromium 68 ignores gap. */
++.player-bottom h1 {
++    margin: 4px 0;
++    font-size: 44px;
++    line-height: 1.2;
++}
++.player-bottom > p {
++    margin: 0 0 4px;
++    font-size: var(--tv-type-meta);
++}
++.seek {
++    position: relative;
++    display: flex;
++    align-items: center;
++    margin-top: 20px;
++    font-size: var(--tv-type-meta);
++}
++.seek-time {
++    flex-shrink: 0;
++    min-width: 104px;
++    font-variant-numeric: tabular-nums;
++}
++.seek-time:last-child {
++    text-align: right;
++    color: var(--tv-muted);
++}
++.seek-track {
++    position: relative;
++    display: flex;
++    flex: 1;
++}
++/* Played share is painted on the input, so the native track stays clear. */
++.player-bottom .seek input[type='range'] {
++    flex: 1;
++    min-height: 32px;
++    background-color: transparent;
++    background-position: center;
++    background-repeat: no-repeat;
++    background-size: 100% 8px;
++}
++.player-bottom .seek input[type='range']:focus {
++    background-size: 100% 12px;
++}
++.player-bottom .seek input::-webkit-slider-runnable-track {
++    background: transparent;
++}
++.seek output {
++    position: absolute;
++    bottom: calc(100% + 6px);
++    transform: translateX(-50%);
++    padding: 6px 16px;
++    border-radius: 10px;
++    background: var(--tv-focus-bg);
++    color: var(--tv-on-focus);
++    font-size: var(--tv-type-body);
++    font-weight: bold;
++}
++.player-bar {
++    display: flex;
++    align-items: center;
++    min-height: 120px;
++    margin-top: 12px;
++}
++.player-bar-side {
++    display: flex;
++    flex: 1;
++    align-items: center;
++}
++.player-bar-side.end {
++    justify-content: flex-end;
++}
++.player-top > button:first-child {
++    min-height: 60px;
++    padding: 8px 24px;
++    border-radius: 30px;
++}
++.player-icon {
++    position: relative;
++    display: flex;
++    align-items: center;
++    justify-content: center;
++    min-width: 60px;
++    min-height: 60px;
++    height: 60px;
++    margin-right: 16px;
++    padding: 0 14px;
++    border-radius: 30px;
++}
++.player-bar > .player-icon {
++    margin: 0 10px;
++}
++.player-icon svg {
++    width: 30px;
++    height: 30px;
++}
++.player-icon small {
++    margin-left: 6px;
++    font-size: var(--tv-type-eyebrow);
++}
++.player-icon.player-main {
++    width: 80px;
++    height: 80px;
++    padding: 0;
++    border-radius: 50%;
++}
++.player-main svg {
++    width: 42px;
++    height: 42px;
++}
++.player-icon.tip-below {
++    margin: 0;
++}
++.player-icon:focus::after,
++.player-icon:hover::after {
++    content: attr(data-tip);
++    position: absolute;
++    top: calc(100% + 8px);
++    left: 50%;
++    transform: translateX(-50%);
++    padding: 4px 14px;
++    border-radius: 8px;
++    background: rgba(var(--tv-bg-rgb), 0.95);
++    color: var(--tv-text);
++    font-size: var(--tv-type-eyebrow);
++    font-weight: normal;
++    white-space: nowrap;
++    pointer-events: none;
++}
++.player-bar-side:first-child .player-icon:first-child::after {
++    left: 0;
++    transform: none;
++}
++.player-icon.tip-below::after {
++    right: 0;
++    left: auto;
++    transform: none;
++}
++.player-episodes button {
++    display: flex;
++    align-items: center;
++    justify-content: space-between;
++    width: 320px;
++    min-height: 52px;
++    padding: 4px 18px;
++    border-radius: 12px;
++    font-size: var(--tv-type-eyebrow);
++}
++.player-episodes button + button {
++    margin-top: 12px;
++}
++.player-episodes small {
++    font-size: var(--tv-type-eyebrow);
++    color: var(--tv-muted);
++}
++.player-icon,
++.player-episodes button,
++.player-top > button:first-child {
++    background: rgba(var(--tv-bg-rgb), 0.72);
++    color: var(--tv-text);
++}
++.player-icon:focus,
++.player-episodes button:focus,
++.player-top > button:first-child:focus {
++    background: var(--tv-focus-bg);
++    color: var(--tv-on-focus);
++}
+diff --git a/apps/tv/src/theme.css b/apps/tv/src/theme.css
+index e68aaa92..7558a70c 100644
+--- a/apps/tv/src/theme.css
++++ b/apps/tv/src/theme.css
+@@ -1293,29 +1293,9 @@ main.live-page {
+     font-family: var(--tv-font-display);
+     font-size: var(--tv-type-title);
+ }
+-.player-bottom .seek {
+-    position: relative;
+-    flex-direction: row;
+-    align-items: center;
+-    margin: var(--tv-space-3) 0 0;
+-    font-size: var(--tv-type-meta);
+-    color: var(--tv-text);
+-}
+-.seek-time {
+-    flex-shrink: 0;
+-    min-width: 88px;
+-    font-variant-numeric: tabular-nums;
+-}
+-.seek-time:last-child {
+-    text-align: right;
+-}
+ .player-bottom .error {
+     margin-top: 25px;
+ }
+-.seek input {
+-    flex: 1;
+-    margin: 0 16px;
+-}
+ .player-controls.dormant {
+     opacity: 0;
+     pointer-events: none;
+diff --git a/docs/architecture/tv-application.md b/docs/architecture/tv-application.md
+index 66cb9cd6..de70dcc4 100644
+--- a/docs/architecture/tv-application.md
++++ b/docs/architecture/tv-application.md
+@@ -993,6 +993,12 @@ identity and catalog page. Controls appear on demand; remote media keys and
+ native VOD seeking use the same adapter. In fullscreen, Space and clicking
+ the picture toggle playback or restart an ended title. The seek slider keeps
+ its arrow keys, and an open dialog keeps its own Space activation.
++Left and Right on the slider move a preview in steps of 10 seconds, growing to
++120 while held; `useSeekScrub` seeks once, 700 ms after the last press or on OK.
++A single native seek took about 5 seconds on a 2019 Samsung, so seeking per key
++press stalls playback. Up and Down between the player buttons pass through the
++slider. The audio button appears when `video.audioTracks` lists more than one
++track; the last chosen language is stored on the device and reapplied.
+ The seek slider sits on one row between the elapsed and total time, with its
+ caption kept for assistive technology only. The controls carry no decorative
+ captions: the line above the title is the season and episode, or a red `LIVE`
+diff --git a/libs/tv/data-access/src/player.ts b/libs/tv/data-access/src/player.ts
+index c2dc053b..1fa31afb 100644
+--- a/libs/tv/data-access/src/player.ts
++++ b/libs/tv/data-access/src/player.ts
+@@ -300,7 +300,8 @@ export class NativePlayer {
+         else this.pause();
+     }
+     seek(delta: number) {
+-        this.seekTo(this.video.currentTime + delta);
++        // Quick repeats add up instead of restarting from the old position.
++        this.seekTo((this.restore?.target ?? this.video.currentTime) + delta);
+     }
+     seekTo(seconds: number) {
+         if (
+diff --git a/libs/tv/feature/src/native-player-view.tsx b/libs/tv/feature/src/native-player-view.tsx
+index 51fcf340..02854ab9 100644
+--- a/libs/tv/feature/src/native-player-view.tsx
++++ b/libs/tv/feature/src/native-player-view.tsx
+@@ -2,10 +2,12 @@ import { useLayoutEffect } from 'preact/hooks';
+ import { restoreFocus } from '@iptvnator/tv/ui';
+ import type { RefObject } from 'preact';
+ import type { VodSequence } from './use-vod-sequence';
+-import { episodeCode, type Media, mediaTitle } from '@iptvnator/tv/util';
++import { type Media, mediaTitle } from '@iptvnator/tv/util';
+ import type { TvModel } from './use-tv';
+ import type { useLiveOverlay } from './live-overlay';
+ import type { useSeriesDetails } from './use-series-details';
++import { PlayerButton, playerVerticalFocus } from './player-bar';
++import { PlayerTransport } from './player-transport';
+ import { UpNextCard, useUpNext } from './up-next-card';
+ import type { usePlayerControls } from './player-controls';
+ import {
+@@ -13,10 +15,6 @@ import {
+     ProgressSaveNotice,
+ } from './progress-save-notice';
+ 
+-const time = (seconds: number) =>
+-    Number.isFinite(seconds)
+-        ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+-        : 'LIVE';
+ /** Says what the title alone does not: the episode, or that this is live. */
+ function PlayerEyebrow({ item }: { item?: Media }) {
+     if (item?.season)
+@@ -29,33 +27,6 @@ function PlayerEyebrow({ item }: { item?: Media }) {
+         <span class="eyebrow player-live">LIVE</span>
+     ) : null;
+ }
+-/** Elapsed and total time flank the bar, so the row needs no caption. */
+-function PlayerSeek({
+-    element,
+-    seekTo,
+-}: {
+-    element?: HTMLVideoElement | null;
+-    seekTo: (seconds: number) => void;
+-}) {
+-    const duration = Number.isFinite(element?.duration)
+-        ? (element?.duration ?? 0)
+-        : 0;
+-    return (
+-        <label class="seek">
+-            <span class="filter-label">Playback position</span>
+-            <span class="seek-time">{time(element?.currentTime ?? 0)}</span>
+-            <input
+-                aria-label="Playback position"
+-                type="range"
+-                min="0"
+-                max={duration}
+-                value={element?.currentTime ?? 0}
+-                onInput={(e) => seekTo(Number(e.currentTarget.value))}
+-            />
+-            <span class="seek-time">{time(element?.duration ?? 0)}</span>
+-        </label>
+-    );
+-}
+ export function NativePlayerView({
+     tv,
+     video,
+@@ -110,6 +81,11 @@ export function NativePlayerView({
+     const sourceName =
+         tv.data.sources.find((source) => source.id === current?.sourceId)
+             ?.name ?? 'Source unavailable';
++    // Providers often repeat "Series - S01E01 - " in front of the episode name.
++    const episodeName =
++        current?.kind === 'episode'
++            ? current.title.replace(/^.*\bS\d+\s*E\d+\b[\s\-–:.]*/i, '')
++            : '';
+     // Same action as the Play/Pause button: an ended title starts over.
+     const togglePlayback = () =>
+         element?.ended && current && current.kind !== 'live'
+@@ -149,6 +125,7 @@ export function NativePlayerView({
+                         !controls.visible && !tv.error ? '' : undefined
+                     }
+                     hidden={!!overlay.panel}
++                    onKeyDown={playerVerticalFocus}
+                 >
+                     <div class="player-top">
+                         <button data-focus="player-back" onClick={back}>
+@@ -186,13 +163,27 @@ export function NativePlayerView({
+                                 </button>
+                             </div>
+                         ) : null}
++                        {current?.kind === 'episode' ? (
++                            <PlayerButton
++                                icon="info"
++                                label={
++                                    seriesDetails.busy
++                                        ? 'Finding series…'
++                                        : 'Series details'
++                                }
++                                class="tip-below"
++                                data-focus="player-series-details"
++                                disabled={seriesDetails.busy}
++                                onClick={() => void seriesDetails.open(current)}
++                            />
++                        ) : null}
+                     </div>
+                     <div class="player-bottom">
+                         <PlayerEyebrow item={current} />
+                         <h1>{current && mediaTitle(current)}</h1>
+-                        <p class="player-source-name">{sourceName}</p>
+-                        {current?.kind === 'episode' ? (
+-                            <p>{current.title}</p>
++                        {episodeName ? <p>{episodeName}</p> : null}
++                        {tv.data.sources.length > 1 ? (
++                            <p class="player-source-name">{sourceName}</p>
+                         ) : null}
+                         {element?.ended && current?.kind === 'episode' ? (
+                             <p role="status">
+@@ -213,88 +204,14 @@ export function NativePlayerView({
+                                 Retry next episode
+                             </button>
+                         ) : null}
+-                        <div class="actions">
+-                            {vod.next ? (
+-                                <button
+-                                    class={element?.ended ? 'primary' : ''}
+-                                    data-focus="player-next"
+-                                    disabled={vod.activating}
+-                                    onClick={() => void vod.playNext()}
+-                                >
+-                                    Next episode · {episodeCode(vod.next)} →
+-                                </button>
+-                            ) : null}
+-                            <button
+-                                data-focus="player-toggle"
+-                                class="primary"
+-                                onFocus={controls.reveal}
+-                                onClick={togglePlayback}
+-                            >
+-                                {element?.ended && current?.kind !== 'live'
+-                                    ? 'Watch again ▶'
+-                                    : element?.paused
+-                                      ? 'Play ▶'
+-                                      : 'Pause Ⅱ'}
+-                            </button>
+-                            {current?.kind === 'episode' ? (
+-                                <button
+-                                    data-focus="player-series-details"
+-                                    disabled={seriesDetails.busy}
+-                                    onClick={() =>
+-                                        void seriesDetails.open(current)
+-                                    }
+-                                >
+-                                    {seriesDetails.busy
+-                                        ? 'Finding series…'
+-                                        : 'Series details →'}
+-                                </button>
+-                            ) : null}
+-                            {current?.kind !== 'live' ? (
+-                                <>
+-                                    <button
+-                                        onClick={() =>
+-                                            tv.player.current?.seek(-10)
+-                                        }
+-                                    >
+-                                        −10 sec
+-                                    </button>
+-                                    <button
+-                                        onClick={() =>
+-                                            tv.player.current?.seek(10)
+-                                        }
+-                                    >
+-                                        +10 sec
+-                                    </button>
+-                                </>
+-                            ) : null}
+-                            {current?.kind === 'live' ? (
+-                                <button
+-                                    data-focus="player-playlist"
+-                                    onClick={openPlaylist}
+-                                >
+-                                    Go to playlist
+-                                </button>
+-                            ) : null}
+-                            <button
+-                                class="tv-toggle"
+-                                aria-pressed={
+-                                    !!current && tv.isFavorite(current)
+-                                }
+-                                onClick={() => current && tv.favorite(current)}
+-                            >
+-                                {current && tv.isFavorite(current)
+-                                    ? '♥ Saved'
+-                                    : '♡ Save'}
+-                            </button>
+-                        </div>
+-                        {current?.kind !== 'live' ? (
+-                            <PlayerSeek
+-                                element={element}
+-                                seekTo={(seconds) =>
+-                                    tv.player.current?.seekTo(seconds)
+-                                }
+-                            />
+-                        ) : null}
++                        <PlayerTransport
++                            tv={tv}
++                            element={element}
++                            vod={vod}
++                            reveal={controls.reveal}
++                            toggle={togglePlayback}
++                            openPlaylist={openPlaylist}
++                        />
+                         {tv.player.current?.restoringPosition ? (
+                             <p role="status">Restoring saved position…</p>
+                         ) : null}
+diff --git a/libs/tv/feature/src/player-bar.tsx b/libs/tv/feature/src/player-bar.tsx
+new file mode 100644
+index 00000000..79d28176
+--- /dev/null
++++ b/libs/tv/feature/src/player-bar.tsx
+@@ -0,0 +1,207 @@
++import type { ComponentChildren } from 'preact';
++import { episodeCode, mediaKeyAction, type Media } from '@iptvnator/tv/util';
++import { useSeekScrub } from './use-seek-scrub';
++
++const paths = {
++    play: 'M7 4.5v15l12-7.5z',
++    pause: 'M7 5h3.5v14H7z M13.5 5H17v14h-3.5z',
++    replay: 'M5 12a7 7 0 1 0 2.2-5.1 M4.5 4v4h4',
++    back: 'M12 5.5a7 7 0 1 1-6.7 5 M12 2.5 8.5 5.5 12 8.5',
++    forward: 'M12 5.5a7 7 0 1 0 6.7 5 M12 2.5l3.5 3-3.5 3',
++    audio: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z M15 9a4 4 0 0 1 0 6 M17.5 6.5a7.5 7.5 0 0 1 0 11',
++    heart: 'M12 19.5 5 12.6a4.3 4.3 0 0 1 6.1-6.1l.9.9.9-.9A4.3 4.3 0 0 1 19 12.6z',
++    info: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z M12 11v5.5 M12 7.4v.2',
++    list: 'M4 6.5h16 M4 12h16 M4 17.5h10',
++};
++export type PlayerIcon = keyof typeof paths;
++
++/** Icon button whose name shows as a tooltip while it has focus or hover. */
++export function PlayerButton({
++    icon,
++    label,
++    solid,
++    badge,
++    children,
++    ...button
++}: {
++    icon: PlayerIcon;
++    label: string;
++    solid?: boolean;
++    badge?: string;
++    children?: ComponentChildren;
++    class?: string;
++    disabled?: boolean;
++    onClick: () => void;
++    onFocus?: () => void;
++    'data-focus'?: string;
++    'aria-pressed'?: boolean;
++}) {
++    return (
++        <button
++            {...button}
++            class={`player-icon ${button.class ?? ''}`}
++            aria-label={label}
++            data-tip={label}
++        >
++            <svg
++                viewBox="0 0 24 24"
++                fill={solid ? 'currentColor' : 'none'}
++                stroke="currentColor"
++                stroke-width="1.8"
++                stroke-linecap="round"
++                stroke-linejoin="round"
++                aria-hidden="true"
++            >
++                <path d={paths[icon]} />
++            </svg>
++            {badge ? <small>{badge}</small> : null}
++            {children}
++        </button>
++    );
++}
++
++function playerTime(seconds: number) {
++    if (!Number.isFinite(seconds)) return '0:00';
++    const total = Math.max(0, Math.floor(seconds));
++    const hours = Math.floor(total / 3600);
++    const minutes = Math.floor((total % 3600) / 60);
++    const rest = String(total % 60).padStart(2, '0');
++    return hours
++        ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}`
++        : `${minutes}:${rest}`;
++}
++
++const arrow = (event: KeyboardEvent, name: string, code: number) =>
++    event.key === name || event.keyCode === code;
++
++/** Up and Down always pass through the seek bar, whatever sits closest. */
++export function playerVerticalFocus(event: KeyboardEvent) {
++    const up = arrow(event, 'ArrowUp', 38);
++    if (!up && !arrow(event, 'ArrowDown', 40)) return;
++    const root = event.currentTarget as HTMLElement;
++    const from = event.target as HTMLElement;
++    const slider = root.querySelector<HTMLElement>('.seek input');
++    if (!slider || (!up && from !== slider && !from.closest('.player-top')))
++        return;
++    if (up && !from.closest('.player-bar')) return;
++    // The lower episode button leads to the upper one first.
++    if (up && from.matches('.player-episodes button + button')) return;
++    // The Up next card sits right above the episode buttons.
++    const card =
++        from.closest('.player-episodes') &&
++        document.querySelector<HTMLElement>('[data-focus="player-up-next"]');
++    const target =
++        from === slider
++            ? root.querySelector<HTMLElement>('[data-focus="player-toggle"]')
++            : card || slider;
++    event.preventDefault();
++    event.stopPropagation();
++    target?.focus();
++}
++
++export function PlayerSeek({
++    position,
++    duration,
++    seekTo,
++    toggle,
++}: {
++    position: number;
++    duration: number;
++    seekTo: (seconds: number) => void;
++    toggle: () => void;
++}) {
++    const max = Number.isFinite(duration) ? duration : 0;
++    const scrub = useSeekScrub(position, max, seekTo);
++    const shown = scrub.preview ?? position;
++    const share = max ? Math.min(100, (shown / max) * 100) : 0;
++    const keydown = (event: KeyboardEvent) => {
++        // While a preview is pending, Rewind and Fast Forward adjust it too.
++        const media =
++            scrub.preview === undefined
++                ? undefined
++                : mediaKeyAction(event.keyCode);
++        const left = arrow(event, 'ArrowLeft', 37) || media === 'rewind';
++        const right = arrow(event, 'ArrowRight', 39) || media === 'forward';
++        const enter = arrow(event, 'Enter', 13);
++        if (!left && !enter && !right) return;
++        event.preventDefault();
++        event.stopPropagation();
++        if (!enter) scrub.move(left ? -1 : 1);
++        else if (!event.repeat && !scrub.commit()) toggle();
++    };
++    return (
++        <div class="seek">
++            <span class="filter-label">Playback position</span>
++            <span class="seek-time">{playerTime(position)}</span>
++            <div class="seek-track">
++                {scrub.preview !== undefined ? (
++                    <output style={{ left: `${share}%` }}>
++                        {playerTime(shown)}
++                    </output>
++                ) : null}
++                <input
++                    data-focus="player-seek"
++                    aria-label="Playback position"
++                    aria-valuetext={playerTime(shown)}
++                    type="range"
++                    min="0"
++                    max={max}
++                    value={shown}
++                    style={{
++                        backgroundImage: `linear-gradient(to right, var(--tv-accent) ${share}%, rgba(var(--tv-focus-rgb), 0.28) ${share}%)`,
++                    }}
++                    onKeyDown={keydown}
++                    // Other controls seek from the position shown here.
++                    onBlur={() => scrub.commit()}
++                    onInput={(e) => {
++                        const seconds = Number(e.currentTarget.value);
++                        scrub.cancel();
++                        seekTo(seconds);
++                    }}
++                />
++            </div>
++            <span class="seek-time">{playerTime(max)}</span>
++        </div>
++    );
++}
++
++export function PlayerEpisodes({
++    previous,
++    next,
++    busy,
++    ended,
++    play,
++}: {
++    previous?: Media;
++    next?: Media;
++    busy: boolean;
++    ended: boolean;
++    play: (direction: 'previous' | 'next') => void;
++}) {
++    if (!previous && !next) return null;
++    return (
++        <div class="player-episodes">
++            {previous ? (
++                <button
++                    data-focus="player-previous-episode"
++                    disabled={busy}
++                    onClick={() => play('previous')}
++                >
++                    <span>Previous episode</span>
++                    <small>{episodeCode(previous)}</small>
++                </button>
++            ) : null}
++            {next ? (
++                <button
++                    class={ended ? 'primary' : ''}
++                    data-focus="player-next"
++                    disabled={busy}
++                    onClick={() => play('next')}
++                >
++                    <span>Next episode</span>
++                    <small>{episodeCode(next)}</small>
++                </button>
++            ) : null}
++        </div>
++    );
++}
+diff --git a/libs/tv/feature/src/player-transport.tsx b/libs/tv/feature/src/player-transport.tsx
+new file mode 100644
+index 00000000..425b2f11
+--- /dev/null
++++ b/libs/tv/feature/src/player-transport.tsx
+@@ -0,0 +1,134 @@
++import { PlayerButton, PlayerEpisodes, PlayerSeek } from './player-bar';
++import { useAudioTracks } from './use-audio-tracks';
++import type { TvModel } from './use-tv';
++import type { VodSequence } from './use-vod-sequence';
++
++function PlayToggle({
++    paused,
++    ended,
++    reveal,
++    toggle,
++}: {
++    paused: boolean;
++    ended: boolean;
++    reveal: () => void;
++    toggle: () => void;
++}) {
++    const icon = ended ? 'replay' : paused ? 'play' : 'pause';
++    return (
++        <PlayerButton
++            icon={icon}
++            label={
++                { replay: 'Watch again', play: 'Play', pause: 'Pause' }[icon]
++            }
++            solid={!ended}
++            class="player-main primary"
++            data-focus="player-toggle"
++            onFocus={reveal}
++            onClick={toggle}
++        />
++    );
++}
++
++/** The seek bar and the button row below it. */
++export function PlayerTransport({
++    tv,
++    element,
++    vod,
++    reveal,
++    toggle,
++    openPlaylist,
++}: {
++    tv: TvModel;
++    element: HTMLVideoElement | null;
++    vod: VodSequence;
++    reveal: () => void;
++    toggle: () => void;
++    openPlaylist: () => void;
++}) {
++    const current = tv.playing;
++    const live = current?.kind === 'live';
++    const audio = useAudioTracks(element);
++    const saved = !!current && tv.isFavorite(current);
++    const seek = (delta: number) => tv.player.current?.seek(delta);
++    return (
++        <>
++            {!live ? (
++                <PlayerSeek
++                    key={current?.id}
++                    toggle={toggle}
++                    position={element?.currentTime ?? 0}
++                    duration={element?.duration ?? 0}
++                    seekTo={(seconds) => tv.player.current?.seekTo(seconds)}
++                />
++            ) : null}
++            <div class="player-bar">
++                <div class="player-bar-side">
++                    {audio.count > 1 ? (
++                        <PlayerButton
++                            icon="audio"
++                            label={['Audio', audio.name]
++                                .filter(Boolean)
++                                .join(' · ')}
++                            badge={audio.code}
++                            data-focus="player-audio"
++                            onFocus={reveal}
++                            onClick={audio.next}
++                        />
++                    ) : null}
++                    <PlayerButton
++                        icon="heart"
++                        label={saved ? 'Saved' : 'Save'}
++                        solid={saved}
++                        class="tv-toggle"
++                        aria-pressed={saved}
++                        onClick={() => current && tv.favorite(current)}
++                    />
++                    {live ? (
++                        <PlayerButton
++                            icon="list"
++                            label="Go to playlist"
++                            data-focus="player-playlist"
++                            onClick={openPlaylist}
++                        />
++                    ) : null}
++                </div>
++                {!live ? (
++                    <PlayerButton
++                        icon="back"
++                        label="Back 10 seconds"
++                        badge="10"
++                        onClick={() => seek(-10)}
++                    />
++                ) : null}
++                <PlayToggle
++                    paused={!!element?.paused}
++                    ended={!live && !!element?.ended}
++                    reveal={reveal}
++                    toggle={toggle}
++                />
++                {!live ? (
++                    <PlayerButton
++                        icon="forward"
++                        label="Forward 10 seconds"
++                        badge="10"
++                        onClick={() => seek(10)}
++                    />
++                ) : null}
++                <div class="player-bar-side end">
++                    <PlayerEpisodes
++                        previous={vod.previous}
++                        next={vod.next}
++                        busy={vod.activating}
++                        ended={!!element?.ended}
++                        play={(direction) =>
++                            void (direction === 'next'
++                                ? vod.playNext()
++                                : vod.playPrevious())
++                        }
++                    />
++                </div>
++            </div>
++        </>
++    );
++}
+diff --git a/libs/tv/feature/src/use-audio-tracks.ts b/libs/tv/feature/src/use-audio-tracks.ts
+new file mode 100644
+index 00000000..434c0b11
+--- /dev/null
++++ b/libs/tv/feature/src/use-audio-tracks.ts
+@@ -0,0 +1,85 @@
++import { useEffect, useState } from 'preact/hooks';
++import {
++    activeAudioTrack,
++    audioLanguage,
++    audioTrackName,
++    preferredAudioTrack,
++    selectAudioTrack,
++    type TvAudioTrackList,
++} from '@iptvnator/tv/util';
++
++const LANGUAGE_KEY = 'iptvnator-tv-audio-language';
++const tracksOf = (video: HTMLVideoElement | null) =>
++    (video as unknown as { audioTracks?: TvAudioTrackList } | null)
++        ?.audioTracks;
++
++function storedLanguage() {
++    try {
++        return window.localStorage.getItem(LANGUAGE_KEY);
++    } catch {
++        return null;
++    }
++}
++
++/** Lists the stream's own audio tracks and reapplies the last chosen language. */
++export function useAudioTracks(element: HTMLVideoElement | null) {
++    const [state, setState] = useState({ count: 0, name: '', code: '' });
++    const refresh = () => {
++        const tracks = tracksOf(element);
++        const active = tracks ? activeAudioTrack(tracks) : -1;
++        setState({
++            count: tracks?.length ?? 0,
++            name:
++                tracks && active >= 0
++                    ? audioTrackName(tracks[active], active)
++                    : '',
++            code:
++                tracks && active >= 0
++                    ? audioLanguage(tracks[active].language).toUpperCase()
++                    : '',
++        });
++    };
++    useEffect(() => {
++        if (!element) return;
++        const loaded = () => {
++            const tracks = tracksOf(element);
++            if (tracks && tracks.length > 1) {
++                const index = preferredAudioTrack(tracks, storedLanguage());
++                if (index >= 0 && index !== activeAudioTrack(tracks))
++                    selectAudioTrack(tracks, index);
++            }
++            refresh();
++        };
++        loaded();
++        element.addEventListener('loadeddata', loaded);
++        element.addEventListener('emptied', refresh);
++        // Some streams announce further tracks after playback has started.
++        const tracks = tracksOf(element);
++        tracks?.addEventListener?.('addtrack', loaded);
++        tracks?.addEventListener?.('removetrack', refresh);
++        tracks?.addEventListener?.('change', refresh);
++        return () => {
++            element.removeEventListener('loadeddata', loaded);
++            element.removeEventListener('emptied', refresh);
++            tracks?.removeEventListener?.('addtrack', loaded);
++            tracks?.removeEventListener?.('removetrack', refresh);
++            tracks?.removeEventListener?.('change', refresh);
++        };
++    }, [element]);
++    const next = () => {
++        const tracks = tracksOf(element);
++        if (!tracks || tracks.length < 2) return;
++        const index = (activeAudioTrack(tracks) + 1) % tracks.length;
++        selectAudioTrack(tracks, index);
++        try {
++            window.localStorage.setItem(
++                LANGUAGE_KEY,
++                audioLanguage(tracks[index].language)
++            );
++        } catch {
++            // The choice still applies to this stream.
++        }
++        refresh();
++    };
++    return { ...state, next };
++}
+diff --git a/libs/tv/feature/src/use-seek-scrub.ts b/libs/tv/feature/src/use-seek-scrub.ts
+new file mode 100644
+index 00000000..d2ef59a8
+--- /dev/null
++++ b/libs/tv/feature/src/use-seek-scrub.ts
+@@ -0,0 +1,61 @@
++import { useEffect, useRef, useState } from 'preact/hooks';
++import { scrubTarget } from '@iptvnator/tv/util';
++
++const COMMIT_DELAY_MS = 700;
++const HOLD_GAP_MS = 400;
++
++/**
++ * Moves a preview position with the arrows and seeks once, when the viewer
++ * stops or presses OK. A native TV seek can take seconds, so one per key
++ * press would stall playback.
++ */
++export function useSeekScrub(
++    position: number,
++    duration: number,
++    seekTo: (seconds: number) => void
++) {
++    const [preview, setPreview] = useState<number>();
++    const state = useRef<{
++        target?: number;
++        presses: number;
++        last: number;
++        direction: number;
++        timer?: ReturnType<typeof setTimeout>;
++    }>({ presses: 0, last: 0, direction: 0 });
++    const seek = useRef(seekTo);
++    seek.current = seekTo;
++    const cancel = () => {
++        clearTimeout(state.current.timer);
++        state.current.target = undefined;
++        state.current.presses = 0;
++        setPreview(undefined);
++    };
++    const commit = () => {
++        const { target } = state.current;
++        cancel();
++        if (target !== undefined) seek.current(target);
++        return target !== undefined;
++    };
++    useEffect(() => () => clearTimeout(state.current.timer), []);
++    const move = (direction: 1 | -1) => {
++        if (!duration) return;
++        const s = state.current;
++        const now = Date.now();
++        s.presses =
++            direction === s.direction && now - s.last < HOLD_GAP_MS
++                ? s.presses + 1
++                : 1;
++        s.last = now;
++        s.direction = direction;
++        s.target = scrubTarget(
++            s.target ?? position,
++            direction,
++            s.presses,
++            duration
++        );
++        setPreview(s.target);
++        clearTimeout(s.timer);
++        s.timer = setTimeout(commit, COMMIT_DELAY_MS);
++    };
++    return { preview, move, commit, cancel };
++}
+diff --git a/libs/tv/feature/src/use-vod-sequence.ts b/libs/tv/feature/src/use-vod-sequence.ts
+index fd76af8b..36da30e5 100644
+--- a/libs/tv/feature/src/use-vod-sequence.ts
++++ b/libs/tv/feature/src/use-vod-sequence.ts
+@@ -4,11 +4,45 @@ import {
+     LatestRequest,
+     Media,
+     nextEpisode,
++    previousEpisode,
+     recoverSeriesContext,
+     seriesForEpisode,
+ } from '@iptvnator/tv/util';
+ import type { TvModel } from './use-tv';
+ 
++/** Runs one Next or Previous activation at a time; leaving the episode aborts it. */
++function useEpisodeActivation(latest: { current: TvModel }) {
++    const [activating, setActivating] = useState(false);
++    const activation = useRef<AbortController>();
++    const playEpisode = async (
++        target: Media | undefined,
++        signal?: AbortSignal
++    ) => {
++        if (!target || activation.current || signal?.aborted) return;
++        const controller = new AbortController();
++        activation.current = controller;
++        setActivating(true);
++        const cancel = () => controller.abort();
++        signal?.addEventListener('abort', cancel, { once: true });
++        try {
++            // Preserve the original page/episode focus through explicit episode actions.
++            return await latest.current.play(
++                target,
++                '',
++                latest.current.playbackOrigin,
++                controller.signal
++            );
++        } finally {
++            signal?.removeEventListener('abort', cancel);
++            if (activation.current === controller) {
++                activation.current = undefined;
++                setActivating(false);
++            }
++        }
++    };
++    return { activating, setActivating, activation, playEpisode };
++}
++
+ /** Recent exact parents only. This lane never scans another source on Home. */
+ export function useVodSequence(tv: TvModel) {
+     const lane = useRef(new LatestRequest());
+@@ -22,8 +56,8 @@ export function useVodSequence(tv: TvModel) {
+     const [retry, setRetry] = useState(0);
+     const [failed, setFailed] = useState(false);
+     const [busy, setBusy] = useState(false);
+-    const [activating, setActivating] = useState(false);
+-    const activation = useRef<AbortController>();
++    const { activating, setActivating, activation, playEpisode } =
++        useEpisodeActivation(latest);
+     const current =
+         tv.fullscreen && tv.playing?.kind === 'episode'
+             ? tv.playing
+@@ -199,6 +233,7 @@ export function useVodSequence(tv: TvModel) {
+             ? tv.episodes
+             : (lists.get(current?.parentId ?? '') ?? []);
+     const next = current && nextEpisode(current, supplied);
++    const previous = current && previousEpisode(current, supplied);
+     return {
+         lists,
+         revision,
+@@ -207,30 +242,9 @@ export function useVodSequence(tv: TvModel) {
+         failed,
+         activating,
+         retry: () => setRetry((n) => n + 1),
+-        playNext: async (signal?: AbortSignal) => {
+-            if (!current || !next || activation.current || signal?.aborted)
+-                return;
+-            const controller = new AbortController();
+-            activation.current = controller;
+-            setActivating(true);
+-            const cancel = () => controller.abort();
+-            signal?.addEventListener('abort', cancel, { once: true });
+-            try {
+-                // Preserve the original page/episode focus through explicit Next actions.
+-                return await latest.current.play(
+-                    next,
+-                    '',
+-                    latest.current.playbackOrigin,
+-                    controller.signal
+-                );
+-            } finally {
+-                signal?.removeEventListener('abort', cancel);
+-                if (activation.current === controller) {
+-                    activation.current = undefined;
+-                    setActivating(false);
+-                }
+-            }
+-        },
++        previous,
++        playNext: (signal?: AbortSignal) => playEpisode(next, signal),
++        playPrevious: () => playEpisode(previous),
+     };
+ }
+ export type VodSequence = ReturnType<typeof useVodSequence>;
+diff --git a/libs/tv/testing/audio-tracks.test.ts b/libs/tv/testing/audio-tracks.test.ts
+new file mode 100644
+index 00000000..663ec946
+--- /dev/null
++++ b/libs/tv/testing/audio-tracks.test.ts
+@@ -0,0 +1,51 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import {
++    activeAudioTrack,
++    audioLanguage,
++    audioTrackName,
++    preferredAudioTrack,
++    selectAudioTrack,
++} from '@iptvnator/tv/util';
++
++const track = (language: string, enabled = false, label = '') => ({
++    language,
++    label,
++    enabled,
++});
++
++test('language codes from streams and truncated Tizen codes share one form', () => {
++    for (const code of ['tr', 'tur', 'tu', 'tr-TR', 'TUR'])
++        assert.equal(audioLanguage(code), 'tr');
++    assert.equal(audioLanguage('ger'), 'de');
++    assert.equal(audioLanguage('xyz'), 'xyz');
++});
++
++test('track names prefer the label, then the language, then the position', () => {
++    assert.equal(
++        audioTrackName(track('en', false, 'Commentary'), 0),
++        'Commentary'
++    );
++    assert.equal(audioTrackName(track('tu'), 1), 'Türkçe');
++    assert.equal(audioTrackName(track('xyz'), 1), 'XYZ');
++    assert.equal(audioTrackName(track('und'), 1), 'Track 2');
++    assert.equal(audioTrackName(track(''), 0), 'Track 1');
++});
++
++test('selecting a track leaves exactly one enabled and ignores bad indexes', () => {
++    const tracks = [track('en', true), track('tu'), track('ge')];
++    selectAudioTrack(tracks, 1);
++    assert.deepEqual(
++        tracks.map((t) => t.enabled),
++        [false, true, false]
++    );
++    selectAudioTrack(tracks, 9);
++    assert.equal(activeAudioTrack(tracks), 1);
++});
++
++test('a stored language is matched across code variants, otherwise nothing changes', () => {
++    const tracks = [track('en', true), track('tu')];
++    assert.equal(preferredAudioTrack(tracks, 'tr'), 1);
++    assert.equal(preferredAudioTrack(tracks, 'fr'), -1);
++    assert.equal(preferredAudioTrack(tracks, null), -1);
++});
+diff --git a/libs/tv/testing/seek-scrub.test.ts b/libs/tv/testing/seek-scrub.test.ts
+new file mode 100644
+index 00000000..a38953f3
+--- /dev/null
++++ b/libs/tv/testing/seek-scrub.test.ts
+@@ -0,0 +1,19 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { scrubStep, scrubTarget } from '@iptvnator/tv/util';
++
++test('single presses move ten seconds and holding speeds up', () => {
++    assert.equal(scrubStep(1), 10);
++    let previous = 0;
++    for (let presses = 1; presses <= 40; presses++) {
++        assert.ok(scrubStep(presses) >= previous);
++        previous = scrubStep(presses);
++    }
++    assert.equal(previous, 120);
++});
++
++test('scrubbing stays inside the title', () => {
++    assert.equal(scrubTarget(100, 1, 1, 3600), 110);
++    assert.equal(scrubTarget(4, -1, 1, 3600), 0);
++    assert.equal(scrubTarget(3595, 1, 30, 3600), 3600);
++});
+diff --git a/libs/tv/testing/series-continuity.test.ts b/libs/tv/testing/series-continuity.test.ts
+index 893baa4f..f126627f 100644
+--- a/libs/tv/testing/series-continuity.test.ts
++++ b/libs/tv/testing/series-continuity.test.ts
+@@ -136,3 +136,23 @@ test('reset clears only the selected episode while Home can continue the remaini
+     );
+     assert.deepEqual(tv.continueWatching(single, 8, lists), []);
+ });
++
++test('previous episode mirrors next and stops at the first episode', () => {
++    const run = [1, 2, 3].map((episode): tv.Media => ({
++        id: `run-${episode}`,
++        sourceId: 'source',
++        providerId: `run-${episode}`,
++        parentId: 'run',
++        kind: 'episode',
++        title: `Episode ${episode}`,
++        season: 1,
++        episode,
++        raw: {},
++    }));
++    assert.equal(tv.previousEpisode(run[2], run)?.id, 'run-2');
++    assert.equal(tv.previousEpisode(run[0], run), undefined);
++    assert.equal(
++        tv.previousEpisode({ ...run[2], parentId: 'foreign' }, run),
++        undefined
++    );
++});
+diff --git a/libs/tv/util/src/audio-tracks.ts b/libs/tv/util/src/audio-tracks.ts
+new file mode 100644
+index 00000000..1a29f347
+--- /dev/null
++++ b/libs/tv/util/src/audio-tracks.ts
+@@ -0,0 +1,64 @@
++export interface TvAudioTrack {
++    language: string;
++    label: string;
++    enabled: boolean;
++}
++export interface TvAudioTrackList {
++    readonly length: number;
++    [index: number]: TvAudioTrack;
++    addEventListener?(type: string, listener: () => void): void;
++    removeEventListener?(type: string, listener: () => void): void;
++}
++/**
++ * Streams tag languages with ISO 639-1 or 639-2 codes, and Tizen 5.0 cuts the
++ * three-letter ones to two ("tur" arrives as "tu"). The first code is canonical.
++ */
++const languages: [name: string, ...codes: string[]][] = [
++    ['English', 'en', 'eng'],
++    ['Türkçe', 'tr', 'tur', 'tu'],
++    ['Deutsch', 'de', 'deu', 'ger', 'ge'],
++    ['Français', 'fr', 'fra', 'fre'],
++    ['Español', 'es', 'spa', 'sp'],
++    ['Italiano', 'it', 'ita'],
++    ['Português', 'pt', 'por', 'po'],
++    ['Русский', 'ru', 'rus'],
++    ['العربية', 'ar', 'ara'],
++    ['日本語', 'ja', 'jpn', 'jp'],
++    ['한국어', 'ko', 'kor'],
++];
++function known(code: string) {
++    const base = code.toLowerCase().split(/[-_]/)[0];
++    return languages.find(([, ...codes]) => codes.indexOf(base) >= 0);
++}
++export function audioLanguage(code: string): string {
++    return known(code)?.[1] ?? code.toLowerCase();
++}
++export function audioTrackName(track: TvAudioTrack, index: number): string {
++    return (
++        track.label ||
++        known(track.language)?.[0] ||
++        (track.language && track.language !== 'und'
++            ? track.language.toUpperCase()
++            : `Track ${index + 1}`)
++    );
++}
++export function selectAudioTrack(tracks: TvAudioTrackList, index: number) {
++    if (!tracks[index]) return;
++    // Enable first: with every track off, playback may go silent.
++    tracks[index].enabled = true;
++    for (let i = 0; i < tracks.length; i++)
++        if (i !== index) tracks[i].enabled = false;
++}
++export function activeAudioTrack(tracks: TvAudioTrackList): number {
++    for (let i = 0; i < tracks.length; i++) if (tracks[i].enabled) return i;
++    return -1;
++}
++export function preferredAudioTrack(
++    tracks: TvAudioTrackList,
++    language: string | null
++): number {
++    if (language)
++        for (let i = 0; i < tracks.length; i++)
++            if (audioLanguage(tracks[i].language) === language) return i;
++    return -1;
++}
+diff --git a/libs/tv/util/src/index.ts b/libs/tv/util/src/index.ts
+index 1b4aa20d..e2b8ccd6 100644
+--- a/libs/tv/util/src/index.ts
++++ b/libs/tv/util/src/index.ts
+@@ -426,3 +426,5 @@ export * from './backend-unavailable';
+ export { loadHomeCatalogues } from './home-catalogue-requests';
+ 
+ export { createDiagnosticsTimeFormatter } from './diagnostics-time';
++export * from './audio-tracks';
++export * from './seek-scrub';
+diff --git a/libs/tv/util/src/seek-scrub.ts b/libs/tv/util/src/seek-scrub.ts
+new file mode 100644
+index 00000000..c3675072
+--- /dev/null
++++ b/libs/tv/util/src/seek-scrub.ts
+@@ -0,0 +1,18 @@
++/** Seconds per arrow press; holding the key covers a long film quickly. */
++export function scrubStep(presses: number): number {
++    if (presses > 24) return 120;
++    if (presses > 12) return 60;
++    if (presses > 5) return 30;
++    return 10;
++}
++export function scrubTarget(
++    from: number,
++    direction: 1 | -1,
++    presses: number,
++    duration: number
++): number {
++    return Math.max(
++        0,
++        Math.min(duration, from + direction * scrubStep(presses))
++    );
++}
+diff --git a/libs/tv/util/src/series-continuity.ts b/libs/tv/util/src/series-continuity.ts
+index 4ef7dd38..4d9a959b 100644
+--- a/libs/tv/util/src/series-continuity.ts
++++ b/libs/tv/util/src/series-continuity.ts
+@@ -71,9 +71,16 @@ export function seriesAction(
+               progress: data.positions[run[0].id],
+           };
+ }
+-export function nextEpisode(
++export function nextEpisode(current: Media, episodes: Media[]) {
++    return adjacentEpisode(current, episodes, 1);
++}
++export function previousEpisode(current: Media, episodes: Media[]) {
++    return adjacentEpisode(current, episodes, -1);
++}
++function adjacentEpisode(
+     current: Media,
+-    episodes: Media[]
++    episodes: Media[],
++    step: 1 | -1
+ ): Media | undefined {
+     if (current.kind !== 'episode' || !current.parentId) return;
+     const run = orderedEpisodes(
+@@ -81,5 +88,5 @@ export function nextEpisode(
+         episodes
+     );
+     const index = run.findIndex((e) => e.id === current.id);
+-    return index < 0 ? undefined : run[index + 1];
++    return index < 0 ? undefined : run[index + step];
+ }
+diff --git a/tools/eslint/function-size-baseline.json b/tools/eslint/function-size-baseline.json
+index 7301718e..b7a1dc11 100644
+--- a/tools/eslint/function-size-baseline.json
++++ b/tools/eslint/function-size-baseline.json
+@@ -1047,10 +1047,10 @@
+     },
+     "libs/tv/feature/src/native-player-view.tsx": {
+         "complexity": {
+-            "Function 'NativePlayerView'": [56]
++            "Function 'NativePlayerView'": [40]
+         },
+         "max-lines-per-function": {
+-            "Function 'NativePlayerView'": [263]
++            "Function 'NativePlayerView'": [208]
+         }
+     },
+     "libs/tv/feature/src/person-page.tsx": {
+@@ -1140,7 +1140,7 @@
+     },
+     "libs/tv/feature/src/use-vod-sequence.ts": {
+         "max-lines-per-function": {
+-            "Function 'useVodSequence'": [219]
++            "Function 'useVodSequence'": [200]
+         }
+     },
+     "libs/tv/ui/src/focus.ts": {

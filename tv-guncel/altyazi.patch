@@ -1,0 +1,1201 @@
+diff --git a/.changes/tv-samsung-subtitles.md b/.changes/tv-samsung-subtitles.md
+new file mode 100644
+index 00000000..39b29d16
+--- /dev/null
++++ b/.changes/tv-samsung-subtitles.md
+@@ -0,0 +1,6 @@
++---
++type: feature
++area: tv
++---
++
++On Samsung TVs, films and episodes can now show the subtitles stored in the file. Choose a language with the new Subtitles button in the player; the TV remembers it for the next title.
+diff --git a/apps/tv-e2e/src/player-subtitles.e2e.ts b/apps/tv-e2e/src/player-subtitles.e2e.ts
+new file mode 100644
+index 00000000..ef850052
+--- /dev/null
++++ b/apps/tv-e2e/src/player-subtitles.e2e.ts
+@@ -0,0 +1,195 @@
++import { expect, test, type Page } from '@playwright/test';
++import { addSource, nav, start } from './helpers';
++
++/** Stands in for webapis.avplay, which exists only on Samsung TVs. */
++async function fakeAvplay(page: Page, prepares: boolean) {
++    await page.addInitScript((works) => {
++        const calls: string[] = [];
++        let listener: Record<string, (...args: unknown[]) => void> = {};
++        let state = 'NONE';
++        let time = 0;
++        const playing = () => {
++            if (state !== 'PLAYING') throw new Error('InvalidStateError');
++        };
++        const info = (value: object) => JSON.stringify(value);
++        const tracks = [
++            { index: 0, type: 'VIDEO', extra_info: '{}' },
++            { index: 1, type: 'AUDIO', extra_info: info({ language: 'en' }) },
++            { index: 2, type: 'AUDIO', extra_info: info({ language: 'tu' }) },
++            {
++                index: 3,
++                type: 'TEXT',
++                extra_info: info({ track_lang: 'tu  ' }),
++            },
++            {
++                index: 4,
++                type: 'TEXT',
++                extra_info: info({ track_lang: 'de  ' }),
++            },
++            {
++                index: 5,
++                type: 'TEXT',
++                extra_info: info({ track_lang: 'tu  ' }),
++            },
++        ];
++        const avplay = {
++            open: () => void (state = 'IDLE'),
++            close: () => {
++                calls.push('close');
++                state = 'NONE';
++            },
++            prepareAsync: (done: () => void, failed: () => void) =>
++                setTimeout(() => {
++                    if (works) state = 'READY';
++                    (works ? done : failed)();
++                }, 20),
++            play: () => {
++                state = 'PLAYING';
++                calls.push('play');
++            },
++            pause: () => {
++                playing();
++                state = 'PAUSED';
++                calls.push('pause');
++            },
++            suspend: () => calls.push('suspend'),
++            restore: () => calls.push('restore'),
++            seekTo: (ms: number, done: () => void) => {
++                calls.push(`seek ${Math.round(ms / 1000)} ${state}`);
++                setTimeout(() => {
++                    time = ms;
++                    done();
++                }, 20);
++            },
++            getCurrentTime: () => time,
++            getDuration: () => 3600000,
++            getTotalTrackInfo: () => tracks,
++            getCurrentStreamInfo: () => [tracks[0], tracks[1]],
++            setSelectTrack: (type: string, index: number) => {
++                playing();
++                calls.push(`${type} ${index}`);
++            },
++            setDisplayRect: () => undefined,
++            setDisplayMethod: () => undefined,
++            setListener: (value: typeof listener) => (listener = value),
++        };
++        Object.assign(window, {
++            webapis: { avplay },
++            avplayCalls: calls,
++            subtitle: (text: string) =>
++                listener['onsubtitlechange'](0, text, 0),
++        });
++    }, prepares);
++}
++const calls = (page: Page) =>
++    page.evaluate(
++        () => (window as unknown as { avplayCalls: string[] }).avplayCalls
++    );
++const say = (page: Page, text: string) =>
++    page.evaluate(
++        (line) =>
++            (window as unknown as { subtitle: (t: string) => void }).subtitle(
++                line
++            ),
++        text
++    );
++async function playMovie(page: Page) {
++    await start(page);
++    // After `start`, whose own route would win otherwise. The mock server varies
++    // the file type; only MKV and MP4 go to AVPlay.
++    await page.route('**/xtream?**', async (route) => {
++        const response = await route.fetch();
++        const body = await response.text();
++        await route.fulfill({
++            response,
++            body: body.replace(/("container_extension":\s*)"\w+"/g, '$1"mkv"'),
++        });
++    });
++    await addSource(page, 'xtream');
++    await nav(page, 'Movies');
++    await page.locator('.poster-card').first().click();
++    await page.locator('[data-focus="detail-play"]').click();
++    await expect(page.locator('[data-focus="player-toggle"]')).toBeFocused();
++}
++
++test('Samsung TVs show subtitles from the file and remember the language', async ({
++    page,
++}) => {
++    await fakeAvplay(page, true);
++    await playMovie(page);
++    const button = page.locator('[data-focus="player-subtitles"]');
++    const line = page.locator('.player-subtitles');
++    await expect(button).toHaveAccessibleName('Subtitles · Off');
++    await say(page, 'Not chosen yet');
++    await expect(line).toHaveText('');
++
++    await button.click();
++    await expect(page.getByRole('option')).toHaveText([
++        'Off',
++        'Türkçe',
++        'Deutsch',
++        'Türkçe 2',
++    ]);
++    await page.getByRole('option', { name: 'Türkçe', exact: true }).click();
++    await expect(button).toHaveAccessibleName('Subtitles · Türkçe');
++    await expect(button).toBeFocused();
++    await expect.poll(() => calls(page)).toContain('TEXT 3');
++    await say(page, '-Ne?\r<br><i>-Gel</i>\r');
++    await expect(line).toHaveText('-Ne?\n-Gel');
++    await say(page, ' ');
++    await expect(line).toHaveText('');
++
++    // Audio tracks and seeking go through the same player.
++    await page.locator('[data-focus="player-audio"]').click();
++    await expect.poll(() => calls(page)).toContain('AUDIO 2');
++    await say(page, 'Before the jump');
++    await page.getByRole('button', { name: 'Forward 10 seconds' }).click();
++    await expect.poll(() => calls(page)).toContain('seek 10 PLAYING');
++    await expect(line).toHaveText('');
++
++    await page.locator('[data-focus="player-toggle"]').click();
++    await expect.poll(() => calls(page)).toContain('pause');
++    // Past the first minutes, so the position is worth resuming.
++    await page.getByRole('slider').focus();
++    for (let press = 0; press < 30; press++)
++        await page.keyboard.press('ArrowRight');
++    await page.keyboard.press('Enter');
++    await expect
++        .poll(async () => (await calls(page)).filter((c) => /PAUSED/.test(c)))
++        .toHaveLength(1);
++    const saved = (await calls(page)).find((c) => /PAUSED/.test(c))!;
++    await page.waitForTimeout(300);
++    await page.reload();
++    await expect(page.locator('[data-focus="nav:movies"]')).toBeVisible();
++    await nav(page, 'Movies');
++    await page.locator('.poster-card').first().click();
++    await page.locator('[data-focus="detail-play"]').click();
++    await expect(button).toHaveAccessibleName('Subtitles · Türkçe');
++    // One jump, before the first frame.
++    await expect.poll(() => calls(page)).toContain('play');
++    await page.waitForTimeout(1000);
++    expect((await calls(page)).filter((c) => /^seek/.test(c))).toEqual([
++        saved.replace('PAUSED', 'READY'),
++    ]);
++    await button.click();
++    await page.getByRole('option', { name: 'Off' }).click();
++    await expect(button).toHaveAccessibleName('Subtitles · Off');
++});
++
++test('a file the Samsung player rejects plays in the native element', async ({
++    page,
++}) => {
++    await fakeAvplay(page, false);
++    await playMovie(page);
++    await expect
++        .poll(() =>
++            page
++                .locator('.native-player video')
++                .evaluate((video: HTMLVideoElement) => video.currentTime)
++        )
++        .toBeGreaterThan(0.1);
++    await expect(page.locator('.native-player video')).toBeVisible();
++    await expect(page.locator('[data-focus="player-subtitles"]')).toHaveCount(
++        0
++    );
++});
+diff --git a/apps/tv/src/player-bar.css b/apps/tv/src/player-bar.css
+index 69c91c42..ec890613 100644
+--- a/apps/tv/src/player-bar.css
++++ b/apps/tv/src/player-bar.css
+@@ -164,3 +164,37 @@
+     background: var(--tv-focus-bg);
+     color: var(--tv-on-focus);
+ }
++
++/* Samsung draws the picture behind this element instead of in the video. */
++.avplay-view {
++    position: absolute;
++    top: 0;
++    left: 0;
++    width: 100%;
++    height: 100%;
++}
++.avplay-view[hidden],
++.native-player video.avplay-active {
++    display: none;
++}
++.player-subtitles {
++    position: absolute;
++    right: 10%;
++    bottom: 70px;
++    left: 10%;
++    margin: 0;
++    color: #fff;
++    font-size: 52px;
++    font-weight: 600;
++    line-height: 1.3;
++    text-align: center;
++    text-shadow:
++        0 0 6px #000,
++        0 2px 4px #000,
++        0 0 14px #000;
++    white-space: pre-line;
++    pointer-events: none;
++}
++.player-subtitles.raised {
++    bottom: 400px;
++}
+diff --git a/docs/architecture/tv-application.md b/docs/architecture/tv-application.md
+index de70dcc4..f3c4f4c7 100644
+--- a/docs/architecture/tv-application.md
++++ b/docs/architecture/tv-application.md
+@@ -1613,6 +1613,20 @@ navigates normally and the save completes with its actual result. Cancelled
+ source attempts cannot publish a late ready or failed state and offer manual
+ Retry connection. Periodic backend health checks are not treated as explicit setup.
+ 
++## Subtitles on Samsung TVs
++
++HTML video on Tizen reports no text tracks for MKV or MP4 files. Where
++`webapis.avplay` exists, `installAvplay` (`libs/tv/data-access/src/avplay-video.ts`, `avplay-session.ts`)
++plays those files through AVPlay behind the app's `<video>`: it overrides the
++media properties and methods on that one element, so `NativePlayer` and the
++controls stay unchanged. Live channels, HLS and other file types use HTML video,
++and so does a file AVPlay cannot open. The resume position is applied before the
++first frame, and AVPlay is suspended while the app is hidden.
++
++AVPlay delivers each line as text; `SubtitleText` draws it. The Subtitles button
++appears only when the file has text tracks. The chosen language is kept on the TV
++and turned on again for the next title; subtitles are off until one is chosen.
++
+ ## Horizontal navigation
+ 
+ Home rails, combined credits, provider-version choices and programme dates use
+diff --git a/libs/tv/data-access/src/avplay-session.ts b/libs/tv/data-access/src/avplay-session.ts
+new file mode 100644
+index 00000000..1d8ab39e
+--- /dev/null
++++ b/libs/tv/data-access/src/avplay-session.ts
+@@ -0,0 +1,341 @@
++interface AvTrack {
++    index: number;
++    type: 'VIDEO' | 'AUDIO' | 'TEXT';
++    extra_info: string;
++}
++export interface AvPlay {
++    open(url: string): void;
++    close(): void;
++    prepareAsync(done: () => void, failed: (error: unknown) => void): void;
++    play(): void;
++    pause(): void;
++    suspend(): void;
++    restore(): void;
++    seekTo(ms: number, done: () => void, failed: () => void): void;
++    getCurrentTime(): number;
++    getDuration(): number;
++    getTotalTrackInfo(): AvTrack[];
++    getCurrentStreamInfo(): AvTrack[];
++    setSelectTrack(type: 'AUDIO' | 'TEXT', index: number): void;
++    setDisplayRect(x: number, y: number, width: number, height: number): void;
++    setDisplayMethod(method: string): void;
++    setListener(listener: Record<string, (...args: never[]) => void>): void;
++}
++export interface TvSubtitles {
++    /** One language code per track, in file order. */
++    readonly languages: string[];
++    /** Position in `languages`, or -1 while off. */
++    active: number;
++    select(position: number): void;
++}
++export const subtitleEvent = 'tvsubtitle';
++
++function trackLanguage(track: AvTrack) {
++    try {
++        const info = JSON.parse(track.extra_info);
++        return String(info.track_lang ?? info.language ?? '').trim();
++    } catch {
++        return '';
++    }
++}
++/** AVPlay separates lines with <br> and may keep the file's own markup. */
++function plainText(text: string) {
++    return text
++        .replace(/\r/g, '')
++        .replace(/<br\s*\/?>/gi, '\n')
++        .replace(/<[^>]*>|\{\\[^}]*\}/g, '')
++        .trim();
++}
++const attempt = (action: () => void) => {
++    try {
++        action();
++        return true;
++    } catch {
++        // AVPlay throws when a call does not fit its current state.
++        return false;
++    }
++};
++
++/** One file in AVPlay, with the state and timing of a media element. */
++export class AvplaySession {
++    ready = false;
++    paused = true;
++    ended = false;
++    seeking = false;
++    error: { code: number; message: string } | null = null;
++    duration = NaN;
++    private target = 0;
++    private queued?: number;
++    private closed = false;
++    private audio: AvTrack[] = [];
++    private audioActive = -1;
++    private text: AvTrack[] = [];
++    private started?: { done: () => void; failed: (error: Error) => void };
++    private selecting?: ReturnType<typeof setInterval>;
++    readonly subtitles: TvSubtitles;
++    audioTracks: { length: number; [index: number]: unknown } = { length: 0 };
++
++    constructor(
++        readonly url: string,
++        private avplay: AvPlay,
++        private view: HTMLElement,
++        private emit: (name: string, detail?: string) => void,
++        private unsupported: () => void
++    ) {
++        const select = (position: number) => {
++            this.subtitles.active = this.text[position] ? position : -1;
++            this.emit(subtitleEvent, '');
++            this.applyTracks();
++        };
++        this.subtitles = { languages: [], active: -1, select };
++    }
++    open() {
++        const { avplay } = this;
++        const opened = attempt(() => {
++            avplay.open(this.url);
++            avplay.setListener({
++                oncurrentplaytime: () => {
++                    this.fitView();
++                    this.emit('timeupdate');
++                },
++                onstreamcompleted: () => {
++                    this.ended = this.paused = true;
++                    attempt(() => avplay.pause());
++                    this.emit('ended');
++                },
++                onsubtitlechange: (_ms: number, text: string) => {
++                    if (this.subtitles.active >= 0 && !this.seeking)
++                        this.emit(subtitleEvent, plainText(String(text)));
++                },
++                onerror: (type: string) => this.fail(String(type)),
++            });
++            this.fitView();
++            attempt(() =>
++                avplay.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX')
++            );
++            avplay.prepareAsync(
++                () => !this.closed && this.prepared(),
++                () => this.fail('prepare')
++            );
++        });
++        if (!opened) this.fail('open');
++    }
++    private fail(message: string) {
++        if (this.closed) return;
++        if (!this.ready) {
++            this.unsupported();
++            return;
++        }
++        this.error = { code: 2, message };
++        this.paused = true;
++        this.emit('error');
++    }
++    private prepared() {
++        this.duration = this.avplay.getDuration() / 1000;
++        attempt(() => {
++            const tracks = this.avplay.getTotalTrackInfo();
++            this.text = tracks.filter((track) => track.type === 'TEXT');
++            this.audio = tracks.filter((track) => track.type === 'AUDIO');
++            const current = this.avplay
++                .getCurrentStreamInfo()
++                .find((track) => track.type === 'AUDIO');
++            this.audioActive = Math.max(
++                0,
++                this.audio.findIndex((track) => track.index === current?.index)
++            );
++        });
++        this.subtitles.languages.push(...this.text.map(trackLanguage));
++        this.audioTracks = this.listAudio();
++        this.ready = true;
++        for (const name of [
++            'durationchange',
++            'loadedmetadata',
++            'loadeddata',
++            'canplay',
++        ])
++            this.emit(name);
++        if (this.started) this.start();
++    }
++    private listAudio() {
++        const list: { length: number; [index: number]: unknown } = {
++            length: this.audio.length,
++        };
++        this.audio.forEach((track, position) => {
++            const active = () => this.audioActive === position;
++            const enable = () => {
++                if (active()) return;
++                this.audioActive = position;
++                this.audioChanged = true;
++                this.applyTracks();
++            };
++            list[position] = {
++                language: trackLanguage(track),
++                label: '',
++                get enabled() {
++                    return active();
++                },
++                set enabled(on: boolean) {
++                    if (on) enable();
++                },
++            };
++        });
++        return list;
++    }
++    private audioChanged = false;
++    private textApplied = -1;
++    /** AVPlay only accepts a track once playback runs, so keep trying briefly. */
++    private applyTracks() {
++        clearInterval(this.selecting);
++        let tries = 0;
++        const apply = () => {
++            const text = this.subtitles.active;
++            if (
++                this.audioChanged &&
++                attempt(() =>
++                    this.avplay.setSelectTrack(
++                        'AUDIO',
++                        this.audio[this.audioActive].index
++                    )
++                )
++            )
++                this.audioChanged = false;
++            if (
++                text >= 0 &&
++                text !== this.textApplied &&
++                attempt(() =>
++                    this.avplay.setSelectTrack('TEXT', this.text[text].index)
++                )
++            )
++                this.textApplied = text;
++            if (
++                (!this.audioChanged &&
++                    (text < 0 || text === this.textApplied)) ||
++                ++tries > 20
++            )
++                clearInterval(this.selecting);
++        };
++        this.selecting = setInterval(apply, 500);
++        if (this.ready && !this.paused) apply();
++    }
++    play() {
++        return new Promise<void>((done, failed) => {
++            this.started = { done, failed };
++            if (this.ready) this.start();
++        });
++    }
++    /** Hands an unanswered play request to whoever continues the file. */
++    takeStart() {
++        const started = this.started;
++        this.started = undefined;
++        return started;
++    }
++    /** Jumping before the first frame is several seconds faster than after it. */
++    startAt = 0;
++    private start() {
++        if (this.startAt > 0) {
++            this.target = Math.min(this.startAt, this.duration - 1);
++            this.startAt = 0;
++            this.seeking = true;
++            const begin = () => {
++                this.seeking = false;
++                if (!this.closed && this.started) this.start();
++            };
++            if (
++                !attempt(() =>
++                    this.avplay.seekTo(
++                        Math.round(this.target * 1000),
++                        begin,
++                        begin
++                    )
++                )
++            )
++                begin();
++            return;
++        }
++        const started = this.takeStart();
++        if (!attempt(() => this.avplay.play())) {
++            started?.failed(new DOMException('', 'InvalidStateError'));
++            return;
++        }
++        this.paused = this.ended = false;
++        this.applyTracks();
++        this.emit('play');
++        this.emit('playing');
++        started?.done();
++    }
++    pause() {
++        this.started?.failed(new DOMException('', 'AbortError'));
++        this.started = undefined;
++        if (this.paused) return;
++        attempt(() => this.avplay.pause());
++        this.paused = true;
++        this.emit('pause');
++    }
++    private get playedTime() {
++        let time = 0;
++        attempt(() => (time = this.avplay.getCurrentTime() / 1000));
++        return time;
++    }
++    get currentTime() {
++        return this.seeking ? this.target : this.playedTime;
++    }
++    set currentTime(seconds: number) {
++        if (!this.ready) throw new DOMException('', 'InvalidStateError');
++        this.target = seconds;
++        this.ended = false;
++        if (this.seeking) {
++            this.queued = seconds;
++            return;
++        }
++        const near = Math.abs(this.playedTime - seconds) < 1.8;
++        this.seeking = true;
++        this.emit(subtitleEvent, '');
++        this.emit('seeking');
++        const settled = () => {
++            if (this.closed) return;
++            this.seeking = false;
++            const next = this.queued;
++            this.queued = undefined;
++            if (next !== undefined) {
++                this.currentTime = next;
++                return;
++            }
++            this.emit('seeked');
++            this.emit('timeupdate');
++        };
++        // Already there, for example after `startAt`: report it, do not jump.
++        if (near) setTimeout(settled);
++        else if (
++            !attempt(() =>
++                this.avplay.seekTo(Math.round(seconds * 1000), settled, settled)
++            )
++        )
++            settled();
++    }
++    /** AVPlay draws on a fixed 1920x1080 plane behind the page. */
++    fitView() {
++        const box = this.view.getBoundingClientRect();
++        const scale = 1920 / window.innerWidth;
++        if (!box.width || !box.height) return;
++        const rect = [box.left, box.top, box.width, box.height].map((value) =>
++            Math.round(value * scale)
++        ) as [number, number, number, number];
++        if (rect.join() === this.rect) return;
++        if (attempt(() => this.avplay.setDisplayRect(...rect)))
++            this.rect = rect.join();
++    }
++    private rect = '';
++    /** The system may take the decoder while the app is in the background. */
++    background(hidden: boolean) {
++        if (hidden) {
++            this.pause();
++            attempt(() => this.avplay.suspend());
++        } else attempt(() => this.avplay.restore());
++    }
++    close() {
++        this.pause();
++        this.closed = true;
++        clearInterval(this.selecting);
++        attempt(() => this.avplay.close());
++    }
++}
+diff --git a/libs/tv/data-access/src/avplay-video.ts b/libs/tv/data-access/src/avplay-video.ts
+new file mode 100644
+index 00000000..ebe0ae17
+--- /dev/null
++++ b/libs/tv/data-access/src/avplay-video.ts
+@@ -0,0 +1,169 @@
++/**
++ * Plays files on Samsung TVs through AVPlay behind the app's own <video>.
++ * HTML video on Tizen never exposes the subtitles inside a file; AVPlay hands
++ * them over as text. The element keeps its interface, so the player code does
++ * not know the difference. Live channels, HLS and files AVPlay cannot open
++ * stay with the native element.
++ */
++import {
++    AvplaySession,
++    subtitleEvent,
++    type AvPlay,
++    type TvSubtitles,
++} from './avplay-session';
++
++const subtitles = new WeakMap<HTMLVideoElement, TvSubtitles>();
++export const subtitlesOf = (video: HTMLVideoElement | null) =>
++    video ? subtitles.get(video) : undefined;
++
++const playsFile = (url: string) => {
++    try {
++        return /\.(mkv|mp4)$/i.test(new URL(url).pathname);
++    } catch {
++        return false;
++    }
++};
++const sessions = new WeakMap<HTMLVideoElement, AvplaySession>();
++/** Call between setting the source and playing. */
++export function startAvplayAt(video: HTMLVideoElement, seconds: number) {
++    const session = sessions.get(video);
++    if (session) session.startAt = seconds;
++}
++
++const samsungPlayer = () =>
++    (window as unknown as { webapis?: { avplay?: AvPlay } }).webapis?.avplay;
++
++/** Returns a cleanup; does nothing on TVs without AVPlay. */
++export function installAvplay(
++    video: HTMLVideoElement,
++    avplay = samsungPlayer()
++) {
++    if (!avplay) return () => undefined;
++    const view = document.createElement('object');
++    view.type = 'application/avplayer';
++    view.className = 'avplay-view';
++    view.hidden = true;
++    video.parentElement?.insertBefore(view, video);
++    let session: AvplaySession | undefined;
++    const media = HTMLMediaElement.prototype;
++    const native = (name: string) => {
++        const property = Object.getOwnPropertyDescriptor(media, name);
++        return property?.get?.call(video);
++    };
++    const setNative = (name: string, value: unknown) =>
++        Object.getOwnPropertyDescriptor(media, name)?.set?.call(video, value);
++    const emit = (name: string, detail?: string) =>
++        video.dispatchEvent(new CustomEvent(name, { detail }));
++    const show = (on: boolean) => {
++        view.hidden = !on;
++        video.classList.toggle('avplay-active', on);
++    };
++    const release = () => {
++        if (!session) return;
++        session.close();
++        session = undefined;
++        subtitles.delete(video);
++        sessions.delete(video);
++        show(false);
++        emit(subtitleEvent, '');
++        emit('emptied');
++    };
++    const openSession = (url: string) => {
++        show(true);
++        const created = new AvplaySession(url, avplay, view, emit, () => {
++            if (session !== created) return;
++            const wanted = created.takeStart();
++            release();
++            setNative('src', url);
++            media.load.call(video);
++            if (wanted) media.play.call(video).then(wanted.done, wanted.failed);
++        });
++        session = created;
++        subtitles.set(video, created.subtitles);
++        sessions.set(video, created);
++    };
++    const own = {
++        src: {
++            get: () => session?.url ?? native('src'),
++            set: (url: string) => {
++                release();
++                if (playsFile(url)) openSession(url);
++                else setNative('src', url);
++            },
++        },
++        currentTime: {
++            get: () => session?.currentTime ?? native('currentTime'),
++            set: (seconds: number) => {
++                if (session) session.currentTime = seconds;
++                else setNative('currentTime', seconds);
++            },
++        },
++        currentSrc: { get: () => session?.url ?? native('currentSrc') },
++        readyState: {
++            get: () =>
++                session ? (session.ready ? 4 : 0) : native('readyState'),
++        },
++        error: { get: () => (session ? session.error : native('error')) },
++        seekable: {
++            get: () =>
++                session
++                    ? {
++                          length: session.ready ? 1 : 0,
++                          start: () => 0,
++                          end: () => session?.duration ?? 0,
++                      }
++                    : native('seekable'),
++        },
++        play: { value: () => session?.play() ?? media.play.call(video) },
++        pause: {
++            value: () => (session ? session.pause() : media.pause.call(video)),
++        },
++        load: {
++            value: () => (session ? session.open() : media.load.call(video)),
++        },
++        removeAttribute: {
++            value: (name: string) => {
++                if (name === 'src') release();
++                Element.prototype.removeAttribute.call(video, name);
++            },
++        },
++        getAttribute: {
++            value: (name: string) =>
++                name === 'src' && session
++                    ? session.url
++                    : Element.prototype.getAttribute.call(video, name),
++        },
++    } as Record<string, PropertyDescriptor>;
++    for (const name of [
++        'paused',
++        'ended',
++        'seeking',
++        'duration',
++        'audioTracks',
++    ] as const)
++        own[name] = { get: () => (session ? session[name] : native(name)) };
++    for (const name of Object.keys(own))
++        Object.defineProperty(video, name, {
++            ...own[name],
++            configurable: true,
++        });
++    const visibility = () => session?.background(document.hidden);
++    // Entering or leaving full screen moves the picture.
++    const moved = new MutationObserver(() => session?.fitView());
++    if (video.parentElement)
++        moved.observe(video.parentElement, {
++            attributes: true,
++            attributeFilter: ['class', 'style'],
++        });
++    document.addEventListener('visibilitychange', visibility);
++    window.addEventListener('pagehide', release);
++    return () => {
++        release();
++        moved.disconnect();
++        document.removeEventListener('visibilitychange', visibility);
++        window.removeEventListener('pagehide', release);
++        for (const name of Object.keys(own))
++            delete (video as unknown as Record<string, unknown>)[name];
++        view.remove();
++    };
++}
+diff --git a/libs/tv/data-access/src/index.ts b/libs/tv/data-access/src/index.ts
+index 1b708a1f..141daa40 100644
+--- a/libs/tv/data-access/src/index.ts
++++ b/libs/tv/data-access/src/index.ts
+@@ -10,6 +10,8 @@ import { StalkerProvider } from './stalker';
+ import { M3uProvider } from './m3u';
+ export * from './storage';
+ export * from './player';
++export { subtitleEvent } from './avplay-session';
++export { installAvplay, subtitlesOf } from './avplay-video';
+ export { ProviderTransport };
+ export {
+     CATALOG_REFRESH_MS,
+diff --git a/libs/tv/data-access/src/player-diagnostics.ts b/libs/tv/data-access/src/player-diagnostics.ts
+new file mode 100644
+index 00000000..d0fe2ca3
+--- /dev/null
++++ b/libs/tv/data-access/src/player-diagnostics.ts
+@@ -0,0 +1,27 @@
++/** The stream's file type from its path, never the address itself. */
++export function mediaType(url: string) {
++    try {
++        return (
++            /\.([a-z0-9]{2,5})$/i
++                .exec(new URL(url).pathname)?.[1]
++                .toLowerCase() ?? 'no file type'
++        );
++    } catch {
++        return 'unreadable address';
++    }
++}
++/** Report a known media error name, never a provider-controlled error string. */
++export function nativePlayErrorName(error: unknown) {
++    const name = (error as { name?: unknown } | null)?.name;
++    switch (name) {
++        case 'AbortError':
++        case 'NotAllowedError':
++        case 'NotSupportedError':
++        case 'SecurityError':
++        case 'InvalidStateError':
++        case 'NetworkError':
++            return name;
++        default:
++            return 'MediaError';
++    }
++}
+diff --git a/libs/tv/data-access/src/player.ts b/libs/tv/data-access/src/player.ts
+index 1fa31afb..d93c5373 100644
+--- a/libs/tv/data-access/src/player.ts
++++ b/libs/tv/data-access/src/player.ts
+@@ -1,37 +1,12 @@
+ import { Media, Playback, Progress } from '@iptvnator/tv/util';
++import { startAvplayAt } from './avplay-video';
++import { mediaType, nativePlayErrorName } from './player-diagnostics';
+ import { tvLog } from './tv-log';
+ import {
+     savePlaybackCheckpoint,
+     type PlayerSaveScope,
+ } from './player-save-scope';
+ 
+-/** The stream's file type from its path, never the address itself. */
+-function mediaType(url: string) {
+-    try {
+-        return (
+-            /\.([a-z0-9]{2,5})$/i
+-                .exec(new URL(url).pathname)?.[1]
+-                .toLowerCase() ?? 'no file type'
+-        );
+-    } catch {
+-        return 'unreadable address';
+-    }
+-}
+-/** Report a known media error name, never a provider-controlled error string. */
+-function nativePlayErrorName(error: unknown) {
+-    const name = (error as { name?: unknown } | null)?.name;
+-    switch (name) {
+-        case 'AbortError':
+-        case 'NotAllowedError':
+-        case 'NotSupportedError':
+-        case 'SecurityError':
+-        case 'InvalidStateError':
+-        case 'NetworkError':
+-            return name;
+-        default:
+-            return 'MediaError';
+-    }
+-}
+ /** Owns the only native video element. History begins at `playing`, never at intent. */
+ export class NativePlayer {
+     item?: Media;
+@@ -175,6 +150,7 @@ export class NativePlayer {
+             this.startRestore(resume);
+         this.confirmed = false;
+         this.setSource(playback.url);
++        if (this.restore) startAvplayAt(this.video, resume);
+         this.video.load();
+         await this.requestNativePlay(generation, false);
+         this.changed();
+diff --git a/libs/tv/feature/src/native-player-view.tsx b/libs/tv/feature/src/native-player-view.tsx
+index 02854ab9..0b7ab9a6 100644
+--- a/libs/tv/feature/src/native-player-view.tsx
++++ b/libs/tv/feature/src/native-player-view.tsx
+@@ -8,6 +8,7 @@ import type { useLiveOverlay } from './live-overlay';
+ import type { useSeriesDetails } from './use-series-details';
+ import { PlayerButton, playerVerticalFocus } from './player-bar';
+ import { PlayerTransport } from './player-transport';
++import { SubtitleText } from './player-subtitles';
+ import { UpNextCard, useUpNext } from './up-next-card';
+ import type { usePlayerControls } from './player-controls';
+ import {
+@@ -27,6 +28,15 @@ function PlayerEyebrow({ item }: { item?: Media }) {
+         <span class="eyebrow player-live">LIVE</span>
+     ) : null;
+ }
++/** Providers often repeat "Series - S01E01 - " in front of the episode name. */
++function episodeTitle(item?: Media) {
++    return item?.kind === 'episode'
++        ? item.title.replace(/^.*\bS\d+\s*E\d+\b[\s\-–:.]*/i, '')
++        : '';
++}
++const sourceTitle = (tv: TvModel, item?: Media) =>
++    tv.data.sources.find((source) => source.id === item?.sourceId)?.name ??
++    'Source unavailable';
+ export function NativePlayerView({
+     tv,
+     video,
+@@ -78,14 +88,8 @@ export function NativePlayerView({
+             owns = false;
+         };
+     }, [element?.ended, vod.next?.id, tv.fullscreen]);
+-    const sourceName =
+-        tv.data.sources.find((source) => source.id === current?.sourceId)
+-            ?.name ?? 'Source unavailable';
+-    // Providers often repeat "Series - S01E01 - " in front of the episode name.
+-    const episodeName =
+-        current?.kind === 'episode'
+-            ? current.title.replace(/^.*\bS\d+\s*E\d+\b[\s\-–:.]*/i, '')
+-            : '';
++    const sourceName = sourceTitle(tv, current);
++    const episodeName = episodeTitle(current);
+     // Same action as the Play/Pause button: an ended title starts over.
+     const togglePlayback = () =>
+         element?.ended && current && current.kind !== 'live'
+@@ -110,6 +114,11 @@ export function NativePlayerView({
+             onClick={clickPicture}
+         >
+             <video ref={video} playsInline preload="metadata" />
++            <SubtitleText
++                element={element}
++                raised={controls.visible}
++                shown={tv.fullscreen}
++            />
+             {tv.fullscreen && upNext.card ? (
+                 <UpNextCard
+                     buttonRef={upNext.buttonRef}
+diff --git a/libs/tv/feature/src/player-bar.tsx b/libs/tv/feature/src/player-bar.tsx
+index 79d28176..6e4cd93e 100644
+--- a/libs/tv/feature/src/player-bar.tsx
++++ b/libs/tv/feature/src/player-bar.tsx
+@@ -9,6 +9,7 @@ const paths = {
+     back: 'M12 5.5a7 7 0 1 1-6.7 5 M12 2.5 8.5 5.5 12 8.5',
+     forward: 'M12 5.5a7 7 0 1 0 6.7 5 M12 2.5l3.5 3-3.5 3',
+     audio: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z M15 9a4 4 0 0 1 0 6 M17.5 6.5a7.5 7.5 0 0 1 0 11',
++    subtitles: 'M3 5.5h18v13H3z M6.5 12h4 M13 12h4.5 M6.5 15h7 M16 15h1.5',
+     heart: 'M12 19.5 5 12.6a4.3 4.3 0 0 1 6.1-6.1l.9.9.9-.9A4.3 4.3 0 0 1 19 12.6z',
+     info: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z M12 11v5.5 M12 7.4v.2',
+     list: 'M4 6.5h16 M4 12h16 M4 17.5h10',
+diff --git a/libs/tv/feature/src/player-subtitles.tsx b/libs/tv/feature/src/player-subtitles.tsx
+new file mode 100644
+index 00000000..18cd186f
+--- /dev/null
++++ b/libs/tv/feature/src/player-subtitles.tsx
+@@ -0,0 +1,161 @@
++import { useEffect, useRef, useState } from 'preact/hooks';
++import { subtitleEvent, subtitlesOf } from '@iptvnator/tv/data-access';
++import { TvDialog } from '@iptvnator/tv/ui';
++import { audioLanguage, audioTrackName } from '@iptvnator/tv/util';
++import { PlayerButton } from './player-bar';
++
++const LANGUAGE_KEY = 'iptvnator-tv-subtitle-language';
++
++function storedLanguage() {
++    try {
++        return window.localStorage.getItem(LANGUAGE_KEY);
++    } catch {
++        return null;
++    }
++}
++function storeLanguage(language: string) {
++    try {
++        window.localStorage.setItem(LANGUAGE_KEY, language);
++    } catch {
++        // The choice still applies to this title.
++    }
++}
++/** Files often hold several tracks per language: "Türkçe", "Türkçe 2". */
++function trackNames(languages: string[]) {
++    const seen: Record<string, number> = {};
++    return languages.map((language, index) => {
++        const name = audioTrackName(
++            { language, label: '', enabled: false },
++            index
++        );
++        seen[name] = (seen[name] ?? 0) + 1;
++        return seen[name] > 1 ? `${name} ${seen[name]}` : name;
++    });
++}
++/** Lists the file's own subtitles and turns the last chosen language back on. */
++function useSubtitles(element: HTMLVideoElement | null) {
++    const [, update] = useState(0);
++    const refresh = () => update((count) => count + 1);
++    useEffect(() => {
++        if (!element) return;
++        const loaded = () => {
++            const subtitles = subtitlesOf(element);
++            const wanted = storedLanguage();
++            if (subtitles && wanted && subtitles.active < 0) {
++                const position = subtitles.languages.findIndex(
++                    (language) => audioLanguage(language) === wanted
++                );
++                if (position >= 0) subtitles.select(position);
++            }
++            refresh();
++        };
++        loaded();
++        element.addEventListener('loadeddata', loaded);
++        element.addEventListener('emptied', refresh);
++        return () => {
++            element.removeEventListener('loadeddata', loaded);
++            element.removeEventListener('emptied', refresh);
++        };
++    }, [element]);
++    const subtitles = subtitlesOf(element);
++    const languages = subtitles?.languages ?? [];
++    const active = subtitles?.active ?? -1;
++    return {
++        names: trackNames(languages),
++        active,
++        code: active >= 0 ? audioLanguage(languages[active]).toUpperCase() : '',
++        select: (position: number) => {
++            subtitles?.select(position);
++            storeLanguage(
++                position >= 0 ? audioLanguage(languages[position]) : ''
++            );
++            refresh();
++        },
++    };
++}
++
++/** Shown only when the file carries subtitles this TV can read. */
++export function SubtitleButton({
++    element,
++    reveal,
++}: {
++    element: HTMLVideoElement | null;
++    reveal: () => void;
++}) {
++    const { names, active, code, select } = useSubtitles(element);
++    const [open, setOpen] = useState(false);
++    if (!names.length) return null;
++    const options = ['Off', ...names];
++    return (
++        <>
++            <PlayerButton
++                icon="subtitles"
++                label={`Subtitles · ${options[active + 1]}`}
++                badge={code}
++                data-focus="player-subtitles"
++                onFocus={reveal}
++                onClick={() => setOpen(true)}
++            />
++            {open ? (
++                <TvDialog title="Subtitles" close={() => setOpen(false)}>
++                    <div
++                        class="tv-picker-options"
++                        role="listbox"
++                        aria-label="Subtitles"
++                    >
++                        {options.map((name, index) => (
++                            <button
++                                key={name}
++                                type="button"
++                                role="option"
++                                aria-selected={index === active + 1}
++                                data-dialog-initial={
++                                    index === active + 1 || undefined
++                                }
++                                onClick={() => {
++                                    setOpen(false);
++                                    select(index - 1);
++                                }}
++                            >
++                                <span>{name}</span>
++                            </button>
++                        ))}
++                    </div>
++                </TvDialog>
++            ) : null}
++        </>
++    );
++}
++
++/** The current line, above the controls while they are visible. */
++export function SubtitleText({
++    element,
++    raised,
++    shown,
++}: {
++    element: HTMLVideoElement | null;
++    raised: boolean;
++    shown: boolean;
++}) {
++    const text = useRef<HTMLSpanElement>(null);
++    useEffect(() => {
++        if (!element) return;
++        // Written directly: the words belong to the film, not to the interface.
++        const show = (event: Event) => {
++            if (text.current)
++                text.current.textContent =
++                    (event as CustomEvent<string>).detail ?? '';
++        };
++        element.addEventListener(subtitleEvent, show);
++        return () => element.removeEventListener(subtitleEvent, show);
++    }, [element]);
++    return (
++        <p
++            class={`player-subtitles ${raised ? 'raised' : ''}`}
++            dir="auto"
++            hidden={!shown}
++        >
++            <span ref={text} />
++        </p>
++    );
++}
+diff --git a/libs/tv/feature/src/player-transport.tsx b/libs/tv/feature/src/player-transport.tsx
+index 425b2f11..f3438f5d 100644
+--- a/libs/tv/feature/src/player-transport.tsx
++++ b/libs/tv/feature/src/player-transport.tsx
+@@ -1,5 +1,6 @@
+ import { PlayerButton, PlayerEpisodes, PlayerSeek } from './player-bar';
+ import { useAudioTracks } from './use-audio-tracks';
++import { SubtitleButton } from './player-subtitles';
+ import type { TvModel } from './use-tv';
+ import type { VodSequence } from './use-vod-sequence';
+ 
+@@ -76,6 +77,7 @@ export function PlayerTransport({
+                             onClick={audio.next}
+                         />
+                     ) : null}
++                    <SubtitleButton element={element} reveal={reveal} />
+                     <PlayerButton
+                         icon="heart"
+                         label={saved ? 'Saved' : 'Save'}
+diff --git a/libs/tv/feature/src/user-data.ts b/libs/tv/feature/src/user-data.ts
+index b3224fd5..5ddd5f40 100644
+--- a/libs/tv/feature/src/user-data.ts
++++ b/libs/tv/feature/src/user-data.ts
+@@ -1,7 +1,11 @@
+ import { useEffect, useRef } from 'preact/hooks';
+ import { useProgressSaveNotice } from './use-notice';
+ import { installTvScreensaver, restoreFocus } from '@iptvnator/tv/ui';
+-import { NativePlayer, type TvActivityWriter } from '@iptvnator/tv/data-access';
++import {
++    installAvplay,
++    NativePlayer,
++    type TvActivityWriter,
++} from '@iptvnator/tv/data-access';
+ import type { ProfileSession } from './profile-session';
+ import {
+     ConfirmedLiveChannels,
+@@ -58,6 +62,7 @@ export function useUserData(
+         },
+     };
+     useEffect(() => {
++        const removeAvplay = installAvplay(video.current!);
+         const removeScreensaver = installTvScreensaver(video.current!);
+         player.current = new NativePlayer(
+             video.current!,
+@@ -82,6 +87,7 @@ export function useUserData(
+         return () => {
+             player.current?.dispose();
+             removeScreensaver();
++            removeAvplay();
+         };
+     }, []);
+     async function favorite(item: Media) {
+diff --git a/tools/eslint/function-size-baseline.json b/tools/eslint/function-size-baseline.json
+index b7a1dc11..a009e2b1 100644
+--- a/tools/eslint/function-size-baseline.json
++++ b/tools/eslint/function-size-baseline.json
+@@ -1047,7 +1047,7 @@
+     },
+     "libs/tv/feature/src/native-player-view.tsx": {
+         "complexity": {
+-            "Function 'NativePlayerView'": [40]
++            "Function 'NativePlayerView'": [36]
+         },
+         "max-lines-per-function": {
+             "Function 'NativePlayerView'": [208]

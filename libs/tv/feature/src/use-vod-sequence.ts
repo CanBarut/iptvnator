@@ -4,6 +4,7 @@ import {
     LatestRequest,
     Media,
     nextEpisode,
+    previousEpisode,
     recoverSeriesContext,
     seriesForEpisode,
 } from '@iptvnator/tv/util';
@@ -199,6 +200,34 @@ export function useVodSequence(tv: TvModel) {
             ? tv.episodes
             : (lists.get(current?.parentId ?? '') ?? []);
     const next = current && nextEpisode(current, supplied);
+    const previous = current && previousEpisode(current, supplied);
+    const playEpisode = async (
+        target: Media | undefined,
+        signal?: AbortSignal
+    ) => {
+        if (!current || !target || activation.current || signal?.aborted)
+            return;
+        const controller = new AbortController();
+        activation.current = controller;
+        setActivating(true);
+        const cancel = () => controller.abort();
+        signal?.addEventListener('abort', cancel, { once: true });
+        try {
+            // Preserve the original page/episode focus through explicit episode actions.
+            return await latest.current.play(
+                target,
+                '',
+                latest.current.playbackOrigin,
+                controller.signal
+            );
+        } finally {
+            signal?.removeEventListener('abort', cancel);
+            if (activation.current === controller) {
+                activation.current = undefined;
+                setActivating(false);
+            }
+        }
+    };
     return {
         lists,
         revision,
@@ -207,30 +236,9 @@ export function useVodSequence(tv: TvModel) {
         failed,
         activating,
         retry: () => setRetry((n) => n + 1),
-        playNext: async (signal?: AbortSignal) => {
-            if (!current || !next || activation.current || signal?.aborted)
-                return;
-            const controller = new AbortController();
-            activation.current = controller;
-            setActivating(true);
-            const cancel = () => controller.abort();
-            signal?.addEventListener('abort', cancel, { once: true });
-            try {
-                // Preserve the original page/episode focus through explicit Next actions.
-                return await latest.current.play(
-                    next,
-                    '',
-                    latest.current.playbackOrigin,
-                    controller.signal
-                );
-            } finally {
-                signal?.removeEventListener('abort', cancel);
-                if (activation.current === controller) {
-                    activation.current = undefined;
-                    setActivating(false);
-                }
-            }
-        },
+        previous,
+        playNext: (signal?: AbortSignal) => playEpisode(next, signal),
+        playPrevious: () => playEpisode(previous),
     };
 }
 export type VodSequence = ReturnType<typeof useVodSequence>;

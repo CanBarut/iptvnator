@@ -350,3 +350,5 @@ export * from './recent-channels';
 export * from './confirmed-live-channels';
 export * from './platform';
 export * from './backend-unavailable';
+export * from './audio-tracks';
+export * from './seek-scrub';

@@ -1,0 +1,181 @@
+/* Compact player controls. No flex gap: Chromium 68 and older ignore it. */
+.player-bottom h1 {
+    margin: 4px 0;
+    font-family: var(--tv-font-sans);
+    font-size: 40px;
+    line-height: 1.2;
+}
+.player-bottom > p {
+    margin: 0 0 4px;
+    font-size: var(--tv-type-meta);
+}
+.player-seek {
+    display: flex;
+    align-items: center;
+    margin-top: 20px;
+}
+.player-seek span {
+    min-width: 92px;
+    font-size: 24px;
+    font-variant-numeric: tabular-nums;
+}
+.player-seek span:last-child {
+    text-align: right;
+    color: var(--tv-muted);
+}
+.player-seek input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    min-height: 0;
+    height: 6px;
+    margin: 13px 0;
+    border: 0;
+    border-radius: 3px;
+    background-color: transparent;
+}
+.player-seek input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+}
+.player-seek input:focus {
+    height: 10px;
+    margin: 11px 0;
+    border-radius: 5px;
+    outline: 0;
+}
+.player-seek input:focus::-webkit-slider-thumb {
+    width: 32px;
+    height: 32px;
+    background: var(--tv-accent);
+    box-shadow: 0 0 0 5px #0009;
+}
+.player-bar {
+    display: flex;
+    align-items: center;
+    min-height: 120px;
+    margin-top: 12px;
+}
+.player-top > button:first-child {
+    min-height: 60px;
+    padding: 8px 24px;
+    border-radius: 30px;
+    background: #2a3a34cc;
+}
+.player-top > button:first-child:focus {
+    background: var(--tv-accent);
+}
+.player-bar-side {
+    display: flex;
+    flex: 1;
+    align-items: center;
+}
+.player-bar-side.end {
+    justify-content: flex-end;
+}
+.player-icon {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 60px;
+    min-height: 60px;
+    height: 60px;
+    margin-right: 16px;
+    padding: 0 14px;
+    border-radius: 30px;
+    background: #2a3a34cc;
+}
+.player-bar > .player-icon {
+    margin: 0 10px;
+}
+.player-icon svg {
+    width: 30px;
+    height: 30px;
+}
+.player-icon small {
+    margin-left: 6px;
+    font-size: 22px;
+}
+.player-icon.player-main {
+    width: 80px;
+    height: 80px;
+    padding: 0;
+    border-radius: 50%;
+}
+.player-main svg {
+    width: 42px;
+    height: 42px;
+}
+.player-icon.tip-below {
+    margin: 0;
+}
+.player-icon:focus::after,
+.player-icon:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 14px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 14px;
+    border-radius: 8px;
+    background: #0b0f0ef2;
+    color: var(--tv-text);
+    font-size: 22px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.player-bar-side:first-child .player-icon:first-child::after {
+    left: 0;
+    transform: none;
+}
+.player-icon.tip-below::after {
+    right: 0;
+    left: auto;
+    transform: none;
+}
+.player-episodes button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 290px;
+    min-height: 52px;
+    padding: 4px 18px;
+    border-radius: 12px;
+    background: #2a3a34cc;
+    font-size: 22px;
+}
+.player-episodes button + button {
+    margin-top: 12px;
+}
+.player-episodes small {
+    font-size: 22px;
+    color: var(--tv-muted);
+}
+.player-episodes button.primary small {
+    color: inherit;
+}
+.player-icon:focus,
+.player-episodes button:focus {
+    background: var(--tv-accent);
+    color: var(--tv-on-accent);
+}
+.player-seek-track {
+    position: relative;
+    display: flex;
+    flex: 1;
+}
+.player-seek output {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    padding: 6px 16px;
+    border-radius: 10px;
+    background: var(--tv-accent);
+    color: var(--tv-on-accent);
+    font-size: 28px;
+    font-weight: bold;
+}

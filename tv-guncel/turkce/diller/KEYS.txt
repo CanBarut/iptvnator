@@ -1,0 +1,597 @@
+Live TV
+TV
+SERIES
+EPISODE
+FILM
+Film
+Films
+Movie
+Movies
+Series
+Episode
+Saved
+♥ Saved
+From your source
+Read full description
+Full description
+Description
+Close
+Featured title
+Continue watching
+Make yourself at home.
+Featured viewing progress
+Next episode
+Watched
+Live television, films and stories from your own sources. Pick something worth staying in for.
+Finding series…
+Details →
+Details
+Watch live ▷
+Watch live ▶
+Watch live
+Explore title →
+Options
+Choose an option
+Filter options
+Home
+No matching options. Try another search.
+Loading more…
+Retry loading
+TV app version
+IPTVnator release
+Revision
+Not available
+Built · UTC
+Application ID
+Platform
+Browser engine
+Viewport
+System language
+Application
+This device
+About IPTVnator TV
+About
+About 
+An open-source IPTV player for your playlists and portals.
+Project & source code
+license
+TMDB is unavailable. Showing provider information.
+Retry metadata
+Connecting to your source…
+IPTVnator backend URL
+Backend URL
+Backend connection
+Home server
+Sources connect through your home server. Find IPTVnator on your home network, or enter your server address below.
+Optional: sources connect from this TV without one. A home server adds phone setup and your server library.
+Backend access token (if required)
+Backend access token
+Check and connect
+Cancel search
+Find backend
+Stop using home server
+Use a backend you trust: source login details go to this address. Local search checks standard IPTVnator ports; you can always enter another address.
+Search and browsing could not be saved. Retry saving.
+Search and browsing
+Choose where this source is searched and sorted.
+Add or select a source first.
+Source
+Use this TV
+Use my server
+Loads titles as you browse. Recommended for older TVs. Your server must be reachable.
+Downloads the catalogue to this TV for local browsing and search.
+Use my server requires a compatible Xtream source from your connected server library.
+Favorites and watch progress stay the same when you switch.
+Saving...
+Saving…
+Save
+Saved.
+Sort by
+Sort order was not saved. Free TV storage and retry.
+Date added (latest first)
+Title · A–Z
+Provider order
+No added dates in M3U; playlist order is used.
+Uses update dates when added dates are unavailable.
+Dismiss
+Edit sources
+Try again
+Sources / Settings
+Your provider has not supplied a description for this title.
+Caught up · Watch again
+Start
+Continue
+↺ Start over
+Start over
+♡ Add to favorites
+Episodes
+Season
+Episode metadata is unavailable. Showing provider episodes.
+Retry episode metadata
+No episodes were supplied for this series.
+Retry saving pairing
+Start again
+Cancel
+Pair this TV
+Pair with phone
+This TV’s service
+Directly from this TV
+Connection
+Active source
+None
+Network
+Offline
+Online
+Saved data
+App memory
+Activity log
+What this TV did recently, newest first. It stays after the app closes, and never records addresses, sign-in details or source names.
+Refresh
+Clear log
+Log entries
+No events yet.
+Not reported
+Direct access check
+This optional check sends one catalog request directly to your selected provider from this device, including Xtream login details. It checks media HTTP headers separately using the last stream address. It does not change how this TV connects.
+Checking…
+Test direct access
+Catalog:
+Media:
+⋯ Episode options
+Retry favorite filter
+Favorite filter was not saved. Free TV storage and retry.
+Favorite sources
+All playlists
+Current
+No playlist selected
+Favorite type
+Source unavailable
+No favorites in this playlist.
+Show all playlists
+Save a channel to see it here.
+Save a series or episode to see it here.
+Save a movie to see it here.
+Stalker portals need IPTVnator’s home server on this TV. Enter its address under Home server below, or use Find backend.
+Add your home server address under Home server to save a Stalker portal on this TV.
+Check the URL fields. Use HTTP or HTTPS addresses without embedded login credentials.
+Your subscriptions. Server sources are managed in the PWA.
+Server source
+Stored playlist
+Edit
+Source was not removed.
+Remove
+Edit source
+Add a source
+Add source
+Name
+Playlist URL
+Provider URL
+Username
+Password
+MAC address
+Existing MAG device identity
+Enter identity values supplied for your account. Values are sent exactly as entered; IDs are never generated automatically.
+Serial number
+Device ID
+Device ID 2
+Signature
+Signature 2
+Save and connect
+Channel
+Programme unavailable · Retry below
+Loading programme…
+No programme supplied for this time
+Loading channels…
+Retry channels
+No channels in this category.
+All channels
+Channels
+channels
+LIVE TELEVISION
+Live television
+TV Guide
+Close guide ×
+← Back to guide
+Programme guide is disabled in Settings.
+This source does not supply a programme guide.
+Now
+Previous day
+−1 day
+Earlier programmes
+← Earlier
+Later programmes
+Later →
+Next day
++1 day
+Opening channel…
+Choose a channel
+Programme description
+Programme refresh failed. Use Refresh guide to retry.
+Only programmes supplied by this source are shown. Watch live opens the current broadcast.
+Back to programmes ↑
+Refresh guide
+Server history unavailable. History on this TV is preserved.
+Your viewing history is empty.
+Browse movies
+Recently played across all sources, including watched titles.
+History pages
+Previous page
+Next page
+Previous
+Next
+Home server sources
+Your home server
+Opening the title…
+Cancel opening title
+Server library
+Share sources with your self-hosted PWA. Viewing progress stays on this TV.
+Library server URL
+Library access token (if required)
+Connect library
+Last synchronized:
+Not yet synchronized
+Refresh library now
+Disconnect library
+Manage server sources in the PWA. Disconnecting keeps downloaded sources on this TV. Removing a server source removes its linked TV entry after refresh; viewing data is retained.
+Local source to copy to server
+Choose a source
+Copies connection details to this server. Existing server sources are kept; favorites and history are not uploaded.
+Copy source to server
+Shared favorites
+Synchronize this profile's favorites with the server library, or keep them on this TV only.
+Synchronize favorites with the server library, or keep them on this TV only.
+Switching never deletes favorites on this TV.
+Favorites
+Favorite
+This TV only
+Shared with the server
+Refresh favorites now
+Upload TV favorites
+Use server choice
+Keep TV choice
+Keep on this TV only
+Starting / paused
+Channel categories
+Categories
+Back to categories
+Choose a category
+OK: switch channel · Back: close
+Multi-channel programme guide
+Expanded programme guide
+Channel browser
+Close ×
+Programme
+Retry playback
+Now playing
+Open fullscreen
+Fullscreen ↗
+Select a channel to start preview
+Programme guide
+Expand guide ↗
+Favorite channel
+♡ Save channel
+No programme information supplied.
+Main navigation
+Title information
+TMDB credits
+& cast
+SEASON
+· EPISODE
+LIVE
+← Back
+Previous channel ·
+Series details
+Episode finished.
+Playing the next episode…
+Choose Next episode to continue.
+Finding the next episode…
+Next episode is unavailable.
+No next episode was supplied.
+Retry next episode
+Restoring saved position…
+History
+Search
+Sources
+Settings
+Find your next story.
+Update now
+All sources
+No source connected
+Enable TMDB metadata in Settings to view filmographies.
+Person filmography
+FILMS & SERIES
+Biography
+Loading filmography…
+Filmography is unavailable.
+Retry filmography
+Filmography
+Choose a title to find it in this portal
+Searching this portal for “
+Could not finish the portal search. Check the connection and retry.
+Retry portal search
+” is not available in this portal.
+Choose a version available in this portal:
+Available versions
+Year unavailable
+No filmography is available for this person.
+RECEIVED FROM YOUR PHONE
+TV settings
+Cinema
+Showcase
+Add this source to your TV?
+Retry confirmation
+Apply settings
+Decline
+Set up from phone
+Scan this QR code to set up your TV from your phone
+Open your phone’s camera
+Keep your phone on the same home network.
+Waiting for your phone ·
+Phone setup could not start. Check the backend connection.
+This QR code expired. Close it and create a new one.
+Settings from phone
+Add from phone
+Set up from your phone
+Add from your phone
+Paste your TMDB key and adjust TV settings, then confirm here.
+Scan, paste your source details, then confirm here.
+Preparing QR…
+Close setup
+Connect a backend to enable phone setup.
+Playback position
+Previous episode
+Watch again
+Play
+Pause
+Audio
+Go to playlist
+Back 10 seconds
+Forward 10 seconds
+Saved TV data
+Retry reading saved data
+Choose profile
+Checking saved TV library.
+Loading saved TV data.
+Could not open this profile. Check the PIN or server, then try again.
+Who's watching?
+Checking server profiles.
+Unlock
+Profile PIN
+Unlock profile
+Choose another profile
+Server profiles are unavailable.
+Viewing history and favorites stay separate on this TV. Each profile can choose whether to share favorites with the server.
+Opening profile.
+Retry server profiles
+Not available on this TV
+PIN required
+Default
+Viewing status was not saved. Free TV storage and retry.
+Retry start over
+Close programme ×
+Programme dates
+Earlier dates
+Later dates
+Programmes
+No description supplied.
+Retry saving progress
+Recent channels
+Selected source
+Favorite channels
+Saved films
+Saved series
+On television
+Watch a title or save a favorite to see it here, across all your sources.
+Your screen, your sources.
+Add your first source
+Search this source
+Content
+Content type
+Category
+All categories
+No titles in this category. Try another category or search.
+Server viewing progress
+Read resume and watched status for this profile's linked Xtream sources. Choose Share with server to also send confirmed playback, Mark watched and Reset progress. Mark unwatched stays on this TV.
+Viewing progress
+Read from server
+Share with server
+Refresh viewing progress
+Server recently viewed
+Read recently viewed movies, series and channels from this profile's linked Xtream sources. Share with server also sends newly confirmed playback. Existing TV history is never uploaded. Viewing progress remains separate.
+Recently viewed
+Refresh recently viewed
+Clear server history
+Home server & diagnostics
+Library & sync
+Shared sources
+Appearance
+Home composition
+Provider schedules
+Playback
+Autoplay next episode
+"Up next" card
+Metadata · TMDB
+Artwork & descriptions
+Your remote
+Buttons & navigation
+Diagnostics
+Version & device information
+Choose the colours and how titles appear on Home.
+Show programme information supplied by your TV provider.
+Show provider programme guide
+When an episode ends, the next one plays. The Up next card shows it shortly before the end.
+Settings could not be saved.
+Retry saving settings
+Theme
+Save settings
+Settings saved on this TV.
+Settings categories
+Arrows move focus. OK selects. Back returns to categories, then to your last title.
+Right or OK opens a category. Left returns to categories. Text fields keep Left / Right for the caret; Up / Down leaves the field. Select lists keep Up / Down for choices.
+Live: first OK starts preview; OK again opens fullscreen. Playback: Play / Pause, Rewind and Fast Forward are supported.
+Favorites can stay on this TV or sync with the server library. Viewing progress stays on this TV. Native media compatibility must be checked on your device.
+Favorites stay on this TV.
+Connect the server library before sharing favorites.
+Retry source selection
+Source selection was not saved.
+Source was not saved. Free TV storage and retry.
+Retry saving source
+TMDB could not validate this key. Check the key and connection.
+TMDB settings were not saved. Free TV storage and retry.
+Add movie and series artwork, descriptions, cast and episode information. When enabled, title searches go directly to TMDB. Playback stays with your provider.
+Metadata is
+on this TV.
+on
+off
+enabled
+disabled
+Use TMDB metadata
+TMDB API key or read access token
+Metadata language
+Check TMDB key
+Save TMDB settings
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+Up next
+Up next ·
+OK to play · Back to hide
+Not using a home server
+Backend is unavailable.
+Not checked
+Checking backend…
+Connected
+Connecting…
+Looking for IPTVnator in your local network…
+Choose your backend below.
+No backend found. Enter its address manually, or continue without one.
+Connection cancelled. Enter an address or search again.
+The setting was not saved. Free TV storage and retry.
+Server catalogue
+Could not load titles. Check the connection and retry.
+The request failed. Check your source and backend, then retry.
+The request failed. Check your source and this TV’s network, then retry.
+Catalog unavailable
+Programme information is unavailable. Playback remains available.
+Cancelled
+Not synchronized
+Retry
+Retry connection
+Playback could not be restarted.
+Playback could not be resolved. Check the source and retry.
+Playback could not resume.
+This Xtream subscription has expired. Renew it with your provider, then retry.
+Your provider has disabled this Xtream account. Contact them to reactivate it, then retry.
+The provider did not accept this username and password. Check them in Sources, or ask your provider whether the account is active.
+Connection cancelled. Retry when ready.
+Waiting for the TV network.
+Automatic retries stopped. Check your server or source, then retry.
+Retry series details
+Could not find the series details. You can still continue this episode.
+Local viewing progress is preserved.
+Viewing progress stays on this TV.
+History on this TV is preserved.
+History stays on this TV.
+Retry previous channel
+Retry Home title
+Retry favorite
+Retry History title
+This source could not be opened. Check its connection and retry.
+This title belongs to a source that is no longer available. Restore the source in Sources to watch it.
+Episode unavailable
+Retry saving favorite
+Favorite was not saved. Free TV storage and retry.
+Retry viewing status
+Title actions
+✓ Watched
+More actions
+Mark unwatched
+Mark watched
+Reset progress
+Mark as unwatched
+Mark as watched
+TV is offline
+took too long
+source sent no list
+access refused
+reply was cut short
+list is too large
+provider error
+server error
+Not downloaded yet
+Downloading…
+Updating…
+New list ready
+Update failed
+Up to date
+Not saved on this TV
+Creators
+Creator
+Director
+Directors
+Actor
+Year
+Genre
+Country
+Playlist category
+Duration
+TMDB rating
+Graphite
+Resume
+Watch now
+Unwatched
+Enter an HTTP or HTTPS URL without embedded login credentials.
+Enter the Xtream username and password.
+Enter a name (up to 100 characters).
+Enter a valid MAG MAC address.
+This TV is offline. Check its network connection, then retry.
+Backend did not respond in time. Check the address and that the server is running.
+Backend is unreachable. Check the address and that the server is running.
+The source did not return a valid catalog.
+Viewing progress could not be saved. Free TV storage and retry.
+This stream could not be played. Check codec, network and provider media headers. The API backend does not relay video.
+This stream is not ready to seek. Try again after playback starts.
+Could not restore the saved position. It is preserved. Retry playback or choose a position on the timeline.
+Local save failed. Free TV storage and retry; this change was not saved.
+Local TV storage could not be opened.
+Local TV data could not be read.
+No playable HTTP stream was returned.
+Add a source from your phone, or connect a separate source library in Settings.
+This server supports phone setup and playback requests. A shared source library is not available at this address.
+This server supports playback requests, phone setup and a shared source library.
+Episode options
+Web browser
+online
+#PATTERNS
+^Scroll left: (.+)$
+^Scroll right: (.+)$
+^Season (\S+)$
+^Episode (\d+)$
+^Episode (\d+): (.*)$
+^Track (\d+)$
+^Filter (.+)$
+^Remove (.+) and its local viewing data\?$
+^Switch profile: (.+)$
+^View filmography: (.+)$
+^Up next: (.+)$
+^Resume from ([\d:]+)$
+^(.+): viewing progress$
+^in (\d+) s$
+^in (\d+) min$
+^(< 1|\d+) min$
+^(< 1|\d+) min watched$
+^(< 1|\d+) min left$
+^(\d+) h$
+^(\d+) h watched$
+^(\d+) h left$
+^(\d+) h (\d+) min$
+^(\d+) h (\d+) min watched$
+^(\d+) h (\d+) min left$
+^Last updated today, (.+)$
+^Last updated yesterday, (.+)$
+^Last updated (.+)$
+^Update failed: (.+)$
+^Connected in (.+)$
+^Connection failed after (\S+(?: \w+)?): (.+)$
+^Can't reach the IPTVnator server at (.+)$
+^TMDB settings saved on this TV\. Metadata is (\w+)\.$
+^Playback did not start \((.+?)\)(.*)$
+^(Genre|Year|Country|Duration|Director|Directors|Creator|Creators|Actor|Playlist category|TMDB rating): (.+)$
